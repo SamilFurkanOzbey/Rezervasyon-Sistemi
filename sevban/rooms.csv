@@ -1,0 +1,8 @@
+# Ornek salon grafi (5 salon: 0..4; Salon 4 izole ek bina)
+5
+room_a,room_b,weight
+0,1,4
+0,2,2
+2,1,1
+1,3,5
+2,3,8
