@@ -4,18 +4,15 @@
 #include "common.h"
 
 /*
- * KISI 1 SOZLESMESI:
- * - Interval Tree (cakisma ve aralik sorgulari)
- * - Dengeli Arama Agaci: AVL Tree (ID'ye gore; sistemdeki GERCEK kayit deposu, bkz. KURAL 4)
- * - En az iki siralama (MergeSort & QuickSort) + Binary Search
- *
- * Sorumlu Dosya: kisi1_modul.c (veya interval_tree.c)
+ * Kisi 1 Modulu (kisi1_modul.c)
+ * - Interval Tree (saat araligi cakisma kontrolu)
+ * - AVL Tree (ID'ye gore ana kayit agaci)
+ * - MergeSort, QuickSort ve Binary Search
  */
 
-/* --- 1. INTERVAL TREE ---
- * Anahtar: start_min (esitlikte id). Her dugumde alt agacin max_end degeri tutulur.
- * [GUNCELLEME] Agac dengesizdir (duz BST). Saat sirasiyla eklemede en kotu durum O(n);
- * raporun karmasiklik tablosunda bu acikca yazilir.
+/* --- 1. Interval Tree ---
+ * Baslangic saatine (esitlikte ID'ye) gore sirali BST.
+ * Her dugum kendi alt agacindaki en buyuk bitis saatini (max_end) tutar.
  */
 typedef struct IntervalNode IntervalNode;
 
@@ -27,22 +24,17 @@ typedef struct {
 void itree_init(IntervalTree* tree);
 void itree_destroy(IntervalTree* tree);
 
-/* Ayni salonda [start_min, end_min) ile cakisan kayit var mi? */
+/* Verilen salonda [start_min, end_min) ile cakisan kayit var mi? */
 bool itree_has_conflict(const IntervalTree* tree, int room_id, int start_min, int end_min);
 
-/* Cakisan kayitlarin id'lerini out_ids'e yazar, bulunan sayiyi dondurur (en fazla max_out).
- * Zaman: O(min(n, k log n)) dengeli agacta; bu agacta en kotu O(n). */
+/* Cakisan kayitlarin ID'lerini out_ids dizisine yazar, bulunan sayiyi dondurur. */
 int  itree_find_conflicts(const IntervalTree* tree, int room_id, int start_min, int end_min,
                           int* out_ids, int max_out);
 
 bool itree_insert(IntervalTree* tree, Reservation res);
-
-/* [GUNCELLEME] Eski: itree_remove_by_id(tree, res_id)
- * Agac start_min'e gore sirali oldugu icin start_min de verilir; once saate gore inilir,
- * sonra id eslesmesi kontrol edilir. Boylece tum agaci gezmeye gerek kalmaz. */
 bool itree_remove(IntervalTree* tree, int res_id, int start_min);
 
-/* --- 2. DENGELI ARAMA AGACI (AVL TREE - ID Bazli, GERCEK KAYIT DEPOSU) --- */
+/* --- 2. AVL Agaci (ID bazli kayit deposu) --- */
 typedef struct AVLNode AVLNode;
 
 typedef struct {
@@ -52,23 +44,18 @@ typedef struct {
 
 void avl_init(AVLTree* tree);
 void avl_destroy(AVLTree* tree);
-bool avl_insert(AVLTree* tree, Reservation res);              /* ayni id varsa false */
-bool avl_search_by_id(const AVLTree* tree, int res_id, Reservation* out_res); /* kopya dondurur */
+bool avl_insert(AVLTree* tree, Reservation res);
+bool avl_search_by_id(const AVLTree* tree, int res_id, Reservation* out_res);
 
-/* [YENI] Kaydin agac icindeki adresini dondurur (yoksa NULL).
- * Kisi 3 status'u yerinde guncellemek icin kullanir: avl_find(t, id)->status = ...
- * UYARI: Donen isaretci, bir sonraki avl_insert / avl_delete_by_id cagrisina kadar gecerlidir.
- *        id ve start_min/end_min alanlari bu isaretci uzerinden DEGISTIRILMEZ. */
+/* Kaydin agac icindeki adresini dondurur (bulunamazsa NULL). Durum guncellemek icin kullanilir. */
 Reservation* avl_find(AVLTree* tree, int res_id);
 
 bool avl_delete_by_id(AVLTree* tree, int res_id);
-int  avl_export_inorder(const AVLTree* tree, Reservation* out_array, int max_items); /* id sirali */
+int  avl_export_inorder(const AVLTree* tree, Reservation* out_array, int max_items);
 
-/* --- 3. SIRALAMA (MERGESORT & QUICKSORT) + BINARY SEARCH --- */
-void sort_reservations_mergesort_by_start(Reservation* arr, int count); /* kararli, O(n log n) */
-void sort_reservations_quicksort_by_id(Reservation* arr, int count);    /* ort. O(n log n) */
-
-/* Onceden ID'ye gore siralanmis dizide Binary Search yapar; indeks veya -1 dondurur. */
+/* --- 3. Siralama ve Ikili Arama --- */
+void sort_reservations_mergesort_by_start(Reservation* arr, int count);
+void sort_reservations_quicksort_by_id(Reservation* arr, int count);
 int  bsearch_reservation_by_id(const Reservation* sorted_arr, int count, int target_id);
 
 #endif /* KISI1_SOZLESME_H */

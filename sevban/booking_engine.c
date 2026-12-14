@@ -356,7 +356,7 @@ BookingOutcome system_request_booking(BookingSystem* sys,
         return BOOKING_APPROVED;
     }
 
-    /* Cakisma varsa bekleme kuyruguna al (KURAL 4: kuyruktayken AVL'ye eklenmez) */
+    /* Cakisma varsa bekleme kuyruguna al (aktif olana kadar sadece kuyrukta tutulur) */
     if (!wqueue_enqueue(&sys->waitlist, yeni)) return BOOKING_REJECTED;
 
     if (!gecmise_kaydet(sys, ACTION_CREATE, yeni, yeni, grup_id)) {

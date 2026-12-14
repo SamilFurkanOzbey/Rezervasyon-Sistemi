@@ -7,12 +7,51 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <io.h>
+#define STDOUT_TERM_MI() _isatty(1)
+#else
+#include <unistd.h>
+#define STDOUT_TERM_MI() isatty(1)
+#endif
+
 #include "kisi3_sozlesme.h"
 
 #define VARSAYILAN_SALON_SAYISI 4
 #define VARSAYILAN_KULLANICI_ID 100
 #define VARSAYILAN_ONCELIK      1
 #define MAX_ONERI               5
+
+/* Konsol renk kodlari (sadece terminal ciktisinda aktif olur) */
+static bool g_renk_aktif = false;
+
+#define RENK_SIFIR  (g_renk_aktif ? "\033[0m"    : "")
+#define RENK_KALIN  (g_renk_aktif ? "\033[1m"    : "")
+#define RENK_SOLUK  (g_renk_aktif ? "\033[2m"    : "")
+#define RENK_YESIL  (g_renk_aktif ? "\033[1;32m" : "")
+#define RENK_SARI   (g_renk_aktif ? "\033[1;33m" : "")
+#define RENK_KIRMIZI (g_renk_aktif ? "\033[1;31m" : "")
+#define RENK_MAVI   (g_renk_aktif ? "\033[1;36m" : "")
+
+static void konsol_renk_hazirla(void) {
+    if (STDOUT_TERM_MI()) {
+#ifdef _WIN32
+        /* Windows cmd.exe uzerinde ANSI renk destegini etkinlestirir */
+        system("");
+#endif
+        g_renk_aktif = true;
+    }
+}
+
+static const char* durum_renk(ReservationStatus st) {
+    switch (st) {
+        case STATUS_ACTIVE:    return RENK_YESIL;
+        case STATUS_PENDING:   return RENK_SARI;
+        case STATUS_COMPLETED: return RENK_MAVI;
+        case STATUS_CANCELLED: return RENK_KIRMIZI;
+        default:               return RENK_SIFIR;
+    }
+}
 
 static const char* durum_str(ReservationStatus st) {
     switch (st) {
@@ -106,27 +145,36 @@ static void kayit_yazdir(const Reservation* r) {
     char bas[6], bit[6];
     saat_yaz(r->start_min, bas);
     saat_yaz(r->end_min, bit);
-    printf("  ID: %-3d | Salon: %-2d | Kullanici: %-4d | %s - %s | Oncelik: %-2d | %s\n",
-           r->id, r->room_id, r->user_id, bas, bit, r->priority, durum_str(r->status));
+    printf("  ID: %-3d | Salon: %-2d | Kullanici: %-4d | %s - %s | Oncelik: %-2d | %s%s%s\n",
+           r->id, r->room_id, r->user_id, bas, bit, r->priority,
+           durum_renk(r->status), durum_str(r->status), RENK_SIFIR);
 }
 
 static void menu_cubugu_yazdir(const BookingSystem* sys) {
     char s[6];
     saat_yaz(sys->current_min, s);
-    printf("\n=====================================================================\n");
+    printf("\n%s=====================================================================%s\n",
+           RENK_MAVI, RENK_SIFIR);
     printf(" [1] Rezervasyon Yap   [2] Listele            [3] Rezervasyon Iptal\n");
     printf(" [4] Geri Al (Undo)    [5] Ileri Al (Redo)    [6] Zamani Ilerlet\n");
-    printf(" [7] Ara / Salon Yolu  [8] Kaydet / Dosyalar  [0] Cikis  [h] Yardim\n");
+    printf(" [7] Ara / Salon Yolu  [8] Kaydet / Dosyalar  [9] Takvim / Yapilar\n");
+    printf(" [0] Cikis             [h] Yardim\n");
     printf("---------------------------------------------------------------------\n");
-    printf(" Saat: %s | Salon: 0..%d | Aktif: %d | Bekleyen: %d\n",
-           s, sys->room_count - 1, sys->itree.size, sys->waitlist.count);
-    printf("=====================================================================\n");
+    printf(" Saat: %s%s%s | Salon: 0..%d | Aktif: %s%d%s | Bekleyen: %s%d%s\n",
+           RENK_KALIN, s, RENK_SIFIR,
+           sys->room_count - 1,
+           RENK_YESIL, sys->itree.size, RENK_SIFIR,
+           RENK_SARI, sys->waitlist.count, RENK_SIFIR);
+    printf("%s=====================================================================%s\n",
+           RENK_MAVI, RENK_SIFIR);
 }
 
 static void yardim_yazdir(void) {
     printf("\n--- Gelismis Komut Listesi (Menuye ek olarak dogrudan yazabilirsiniz) ---\n");
     printf("  help                                      Komut listesini gosterir\n");
     printf("  status                                    Sistem durumunu gosterir\n");
+    printf("  takvim                                    Gorsel salon zaman cizelgesini gosterir\n");
+    printf("  yapilar                                   Bellekteki veri yapilarini (Heap/Kuyruk/Stack/Graf) gosterir\n");
     printf("  init <salon_sayisi>                       Sistemi sifirlar\n");
     printf("  rooms <dosya.csv>                         Salon komsuluk grafini yukler\n");
     printf("  load <dosya.csv>                          CSV'den rezervasyon yukler\n");
@@ -542,9 +590,276 @@ static void menu_dosya_islemleri(BookingSystem* sys) {
     }
 }
 
+/* [9A] Gorsel Salon Zaman Cizelgesi (her 15 dk = 2 karakter) */
+static void gorsel_takvim_yazdir(const BookingSystem* sys) {
+    int bas_saat = 8;
+    int bit_saat = 17;
+    int avl_adet = sys->avl_index.count;
+    Reservation* kayitlar = NULL;
+    int n = 0, i, oda, s;
+    char simdi_s[6];
+
+    if (avl_adet > 0) {
+        kayitlar = (Reservation*)malloc(sizeof(Reservation) * (size_t)avl_adet);
+        if (kayitlar != NULL) {
+            n = avl_export_inorder(&sys->avl_index, kayitlar, avl_adet);
+        }
+    }
+
+    /* aktif veya tamamlanmis kayitlar 08:00-17:00 disindaysa pencereyi genislet */
+    for (i = 0; i < n; i++) {
+        if (kayitlar[i].status == STATUS_ACTIVE || kayitlar[i].status == STATUS_COMPLETED) {
+            int rs = kayitlar[i].start_min / 60;
+            int re = (kayitlar[i].end_min + 59) / 60;
+            if (rs < bas_saat) bas_saat = rs;
+            if (re > bit_saat) bit_saat = re;
+        }
+    }
+    if (bit_saat - bas_saat > 12) {
+        /* konsol satirina sigmasi icin en fazla 12 saatlik dilim goster */
+        bit_saat = bas_saat + 12;
+        if (bit_saat > 24) {
+            bit_saat = 24;
+            bas_saat = 12;
+        }
+    }
+
+    saat_yaz(sys->current_min, simdi_s);
+    printf("\n%s=== GUNLUK SALON ZAMAN CIZELGESI (%02d:00 - %02d:00 | Saat: %s) ===%s\n",
+           RENK_MAVI, bas_saat, bit_saat, simdi_s, RENK_SIFIR);
+
+    printf("Saat     ");
+    for (s = bas_saat; s < bit_saat; s++) {
+        printf("%02d:00   ", s);
+    }
+    printf("%02d:00\n         ", bit_saat);
+    for (s = bas_saat; s < bit_saat; s++) {
+        printf("|-------");
+    }
+    printf("|\n");
+
+    for (oda = 0; oda < sys->room_count; oda++) {
+        int pencere_bas = bas_saat * 60;
+        int toplam_dilim = (bit_saat - bas_saat) * 4; /* 15 dk'lik dilimler */
+        int dilim = 0;
+
+        printf("Salon %-2d ", oda);
+        while (dilim < toplam_dilim) {
+            int dk_bas = pencere_bas + dilim * 15;
+            int dk_bit = dk_bas + 15;
+            const Reservation* bulunan = NULL;
+
+            for (i = 0; i < n; i++) {
+                if (kayitlar[i].room_id == oda &&
+                    (kayitlar[i].status == STATUS_ACTIVE || kayitlar[i].status == STATUS_COMPLETED) &&
+                    intervals_overlap(kayitlar[i].start_min, kayitlar[i].end_min, dk_bas, dk_bit)) {
+                    bulunan = &kayitlar[i];
+                    break;
+                }
+            }
+
+            if (bulunan == NULL) {
+                printf("%s..%s", RENK_SOLUK, RENK_SIFIR);
+                dilim++;
+            } else {
+                /* ayni kaydin kapladigi ardisik dilimleri tek blok olarak ciz */
+                int uzunluk_dilim = 0;
+                while (dilim + uzunluk_dilim < toplam_dilim) {
+                    int b1 = pencere_bas + (dilim + uzunluk_dilim) * 15;
+                    int b2 = b1 + 15;
+                    if (!intervals_overlap(bulunan->start_min, bulunan->end_min, b1, b2)) break;
+                    uzunluk_dilim++;
+                }
+
+                {
+                    int genislik = uzunluk_dilim * 2;
+                    char etiket[16];
+                    int etiket_boy, sol_dolgu, k;
+                    const char* renk = (bulunan->status == STATUS_ACTIVE) ? RENK_YESIL : RENK_MAVI;
+
+                    snprintf(etiket, sizeof(etiket), "#%d", bulunan->id);
+                    etiket_boy = (int)strlen(etiket);
+
+                    printf("%s", renk);
+                    if (genislik <= 2) {
+                        printf("##");
+                    } else if (genislik < etiket_boy + 2) {
+                        putchar('[');
+                        for (k = 0; k < genislik - 2; k++) putchar('=');
+                        putchar(']');
+                    } else {
+                        int ic_alan = genislik - 2;
+                        sol_dolgu = (ic_alan - etiket_boy) / 2;
+                        putchar('[');
+                        for (k = 0; k < sol_dolgu; k++) putchar('=');
+                        printf("%s", etiket);
+                        for (k = sol_dolgu + etiket_boy; k < ic_alan; k++) putchar('=');
+                        putchar(']');
+                    }
+                    printf("%s", RENK_SIFIR);
+                }
+                dilim += uzunluk_dilim;
+            }
+        }
+        printf("\n");
+    }
+
+    printf("Aciklama : %s[==#ID==]%s Aktif   %s[==#ID==]%s Tamamlanan   %s..%s Bos (15 dk)\n",
+           RENK_YESIL, RENK_SIFIR, RENK_MAVI, RENK_SIFIR, RENK_SOLUK, RENK_SIFIR);
+
+    if (sys->waitlist.count > 0) {
+        const WaitNode* w;
+        printf("Bekleyen : ");
+        for (w = sys->waitlist.head; w != NULL; w = w->next) {
+            char bs[6], es[6];
+            saat_yaz(w->res.start_min, bs);
+            saat_yaz(w->res.end_min, es);
+            printf("%s[#%d Salon:%d %s-%s Onc:%d]%s ",
+                   RENK_SARI, w->res.id, w->res.room_id, bs, es, w->res.priority, RENK_SIFIR);
+        }
+        printf("\n");
+    }
+
+    free(kayitlar);
+}
+
+static const char* islem_tipi_str(ActionType t) {
+    switch (t) {
+        case ACTION_CREATE:          return "CREATE";
+        case ACTION_CANCEL:          return "CANCEL";
+        case ACTION_AUTO_RESCHEDULE: return "AUTO_RESCHEDULE";
+        default:                     return "UNKNOWN";
+    }
+}
+
+/* [9B] Bellekteki Veri Yapilarinin Canli Gorunumu */
+static void veri_yapilari_yazdir(const BookingSystem* sys) {
+    int i, r, c;
+
+    printf("\n%s=== CANLI VERI YAPILARI GORUNUMU ===%s\n", RENK_MAVI, RENK_SIFIR);
+
+    /* 1. AVL Agaci (ID Sirali Inorder Cikti) */
+    printf("\n%s1) AVL Agaci (Ana Kayit Deposu - %d dugum, Inorder ID Sirasi):%s\n   ",
+           RENK_KALIN, sys->avl_index.count, RENK_SIFIR);
+    if (sys->avl_index.count == 0) {
+        printf("(bos)\n");
+    } else {
+        Reservation* dizi = (Reservation*)malloc(sizeof(Reservation) * (size_t)sys->avl_index.count);
+        if (dizi != NULL) {
+            int n = avl_export_inorder(&sys->avl_index, dizi, sys->avl_index.count);
+            for (i = 0; i < n; i++) {
+                if (i > 0) printf(" -> ");
+                printf("%s[#%d %s]%s",
+                       durum_renk(dizi[i].status), dizi[i].id, durum_str(dizi[i].status), RENK_SIFIR);
+            }
+            printf("\n");
+            free(dizi);
+        }
+    }
+
+    /* 2. Min-Heap (En erken biten aktif kayitlar) */
+    printf("\n%s2) Min-Heap (Aktif Bitis Sirasi - Boyut: %d / Kapasite: %d):%s\n",
+           RENK_KALIN, sys->active_heap.size, sys->active_heap.capacity, RENK_SIFIR);
+    if (sys->active_heap.size == 0) {
+        printf("   (bos)\n");
+    } else {
+        for (i = 0; i < sys->active_heap.size; i++) {
+            const Reservation* hr = &sys->active_heap.data[i];
+            char bs[6], es[6];
+            saat_yaz(hr->start_min, bs);
+            saat_yaz(hr->end_min, es);
+            if (i == 0) {
+                printf("   KOK  [0] : %s#%d%s (Salon %d, %s-%s)  <-- ilk bitecek toplanti\n",
+                       RENK_YESIL, hr->id, RENK_SIFIR, hr->room_id, bs, es);
+            } else {
+                printf("   Dugum[%d] : #%d (Salon %d, %s-%s)  [ebeveyn: %d]\n",
+                       i, hr->id, hr->room_id, bs, es, (i - 1) / 2);
+            }
+        }
+    }
+
+    /* 3. WaitQueue (Oncelikli Bagli Liste) */
+    printf("\n%s3) WaitQueue (Oncelikli Bagli Liste - %d dugum):%s\n   HEAD -> ",
+           RENK_KALIN, sys->waitlist.count, RENK_SIFIR);
+    if (sys->waitlist.head == NULL) {
+        printf("NULL\n");
+    } else {
+        const WaitNode* w;
+        for (w = sys->waitlist.head; w != NULL; w = w->next) {
+            char bs[6], es[6];
+            saat_yaz(w->res.start_min, bs);
+            saat_yaz(w->res.end_min, es);
+            printf("%s[#%d | S:%d | %s-%s | Onc:%d]%s -> ",
+                   RENK_SARI, w->res.id, w->res.room_id, bs, es, w->res.priority, RENK_SIFIR);
+        }
+        printf("NULL (TAIL: #%d)\n", sys->waitlist.tail->res.id);
+    }
+
+    /* 4. Undo / Redo Stack */
+    printf("\n%s4) ActionStack (Undo: %d kayit | Redo: %d kayit):%s\n",
+           RENK_KALIN, sys->undo_stack.top + 1, sys->redo_stack.top + 1, RENK_SIFIR);
+    if (sys->undo_stack.top < 0) {
+        printf("   Undo yigini bos.\n");
+    } else {
+        int alt_sinir = (sys->undo_stack.top >= 5) ? (sys->undo_stack.top - 4) : 0;
+        for (i = sys->undo_stack.top; i >= alt_sinir; i--) {
+            const HistoryAction* a = &sys->undo_stack.items[i];
+            printf("   %s[%d] Grup:%-2d | %-15s | #%d (%s -> %s)\n",
+                   (i == sys->undo_stack.top) ? "TOP -> " : "       ",
+                   i, a->group_id, islem_tipi_str(a->type), a->after_state.id,
+                   durum_str(a->before_state.status), durum_str(a->after_state.status));
+        }
+    }
+
+    /* 5. RoomGraph Komsuluk Matrisi */
+    if (sys->room_count <= 12) {
+        printf("\n%s5) RoomGraph (Komsuluk Matrisi - %d Salon):%s\n      ",
+               RENK_KALIN, sys->room_count, RENK_SIFIR);
+        for (c = 0; c < sys->room_count; c++) {
+            printf("  S%-2d", c);
+        }
+        printf("\n");
+        for (r = 0; r < sys->room_count; r++) {
+            printf("   S%-2d", r);
+            for (c = 0; c < sys->room_count; c++) {
+                if (r == c) {
+                    printf("    0");
+                } else if (sys->room_graph.adj_weight[r][c] > 0) {
+                    printf(" %4d", sys->room_graph.adj_weight[r][c]);
+                } else {
+                    printf("   --");
+                }
+            }
+            printf("\n");
+        }
+    }
+}
+
+static void menu_gorsel_gorunum(const BookingSystem* sys) {
+    char girdi[64];
+    char sec = '\0';
+    if (!satir_oku("Gorunum [Enter = Tumu | 1 = Salon Takvimi | 2 = Veri Yapilari]: ",
+                   girdi, sizeof(girdi))) {
+        return;
+    }
+    if (sscanf(girdi, " %c", &sec) != 1) {
+        gorsel_takvim_yazdir(sys);
+        veri_yapilari_yazdir(sys);
+    } else if (sec == '1') {
+        gorsel_takvim_yazdir(sys);
+    } else if (sec == '2') {
+        veri_yapilari_yazdir(sys);
+    } else {
+        gorsel_takvim_yazdir(sys);
+        veri_yapilari_yazdir(sys);
+    }
+}
+
 int main(int argc, char* argv[]) {
     BookingSystem sys;
     char satir[256];
+
+    konsol_renk_hazirla();
 
     if (!system_init(&sys, VARSAYILAN_SALON_SAYISI)) {
         fprintf(stderr, "Sistem baslatilamadi!\n");
@@ -580,7 +895,7 @@ int main(int argc, char* argv[]) {
     while (1) {
         char komut[32];
         menu_cubugu_yazdir(&sys);
-        printf("Seciminiz (0-8 veya komut)> ");
+        printf("Seciminiz (0-9 veya komut)> ");
         fflush(stdout);
 
         if (fgets(satir, sizeof(satir), stdin) == NULL) {
@@ -614,6 +929,12 @@ int main(int argc, char* argv[]) {
             menu_ara_veya_yol(&sys);
         } else if (strcmp(komut, "8") == 0) {
             menu_dosya_islemleri(&sys);
+        } else if (strcmp(komut, "9") == 0) {
+            menu_gorsel_gorunum(&sys);
+        } else if (strcmp(komut, "takvim") == 0) {
+            gorsel_takvim_yazdir(&sys);
+        } else if (strcmp(komut, "yapilar") == 0) {
+            veri_yapilari_yazdir(&sys);
         } else if (strcmp(komut, "h") == 0 || strcmp(komut, "help") == 0) {
             yardim_yazdir();
         }
@@ -756,7 +1077,7 @@ int main(int argc, char* argv[]) {
             if (ok) printf("Kaydedildi: %s\n", yol);
             else    printf("Hata: Dosya yazilamadi.\n");
         } else {
-            printf("Bilinmeyen secim/komut: %s (0-8 arasi sayi veya 'h' yazabilirsiniz)\n", komut);
+            printf("Bilinmeyen secim/komut: %s (0-9 arasi sayi veya 'h' yazabilirsiniz)\n", komut);
         }
     }
 

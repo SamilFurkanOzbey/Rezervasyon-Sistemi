@@ -1,7 +1,6 @@
 # Rezervasyon Sistemi - Makefile
 # Derleme: mingw32-make
 # Test   : mingw32-make test
-# Gercek modullerle: mingw32-make STUBS=0
 
 ifeq ($(origin CC),default)
   CC := gcc
@@ -16,15 +15,12 @@ else
   RM  := rm -f
 endif
 
-ifeq ($(STUBS),0)
-  MODUL_SRCS := kisi1_modul.c kisi2_modul.c
-else
-  MODUL_SRCS := kisi1_stub.c kisi2_stub.c
-endif
-
-HEADERS  := $(wildcard *.h)
-APP_BIN  := rezervasyon$(EXE)
-TEST_BIN := test_engine$(EXE)
+MODUL_SRCS := kisi1_modul.c kisi2_modul.c
+HEADERS    := $(wildcard *.h)
+APP_BIN    := rezervasyon$(EXE)
+TEST_BIN   := test_engine$(EXE)
+TEST1_BIN  := test_kisi1$(EXE)
+TEST2_BIN  := test_kisi2$(EXE)
 
 .PHONY: all test run clean
 
@@ -36,11 +32,19 @@ $(APP_BIN): main.c booking_engine.c $(MODUL_SRCS) $(HEADERS)
 $(TEST_BIN): test_engine.c booking_engine.c $(MODUL_SRCS) $(HEADERS)
 	$(CC) $(CFLAGS) test_engine.c booking_engine.c $(MODUL_SRCS) -o $@
 
-run: $(APP_BIN)
-	./$(APP_BIN) rooms.csv reservations.csv
+$(TEST1_BIN): kisi1_modul.c kisi1_sozlesme.h common.h
+	$(CC) $(CFLAGS) -DTEST_KISI1 kisi1_modul.c -o $@
 
-test: $(TEST_BIN)
-	./$(TEST_BIN)
+$(TEST2_BIN): kisi2_modul.c kisi2_sozlesme.h common.h
+	$(CC) $(CFLAGS) -DTEST_KISI2 kisi2_modul.c -o $@
+
+run: $(APP_BIN)
+	"./$(APP_BIN)" rooms.csv reservations.csv
+
+test: $(TEST1_BIN) $(TEST2_BIN) $(TEST_BIN)
+	"./$(TEST1_BIN)"
+	"./$(TEST2_BIN)"
+	"./$(TEST_BIN)"
 
 clean:
-	-$(RM) $(APP_BIN) $(TEST_BIN)
+	-$(RM) $(APP_BIN) $(TEST_BIN) $(TEST1_BIN) $(TEST2_BIN)

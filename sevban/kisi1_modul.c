@@ -1,18 +1,13 @@
 #include "kisi1_sozlesme.h"
 #include <stdlib.h>
 
-/* =========================================================================
- * YARDIMCI FONKSIYONLAR
- * ========================================================================= */
+/* Yardimci fonksiyon */
 
 static int max_int(int a, int b) {
     return (a > b) ? a : b;
 }
 
-/* =========================================================================
- * 1. INTERVAL TREE (Duz BST, anahtar: start_min, esitlikte id)
- *    En kotu durum: O(n) (sirali eklemede); ortalama: O(log n)
- * ========================================================================= */
+/* --- 1. Interval Tree (BST, anahtar: start_min, esitlikte id) --- */
 
 struct IntervalNode {
     Reservation res;
@@ -231,10 +226,7 @@ int itree_find_conflicts(const IntervalTree* tree, int room_id, int start_min, i
     return found;
 }
 
-/* =========================================================================
- * 2. AVL AGACI (ID Bazli - Sistemin GERCEK Kayit Deposu)
- *    Ekleme / Arama / Silme: Garanti O(log n)
- * ========================================================================= */
+/* --- 2. AVL Agaci (ID bazli ana kayit deposu) --- */
 
 struct AVLNode {
     Reservation res;
@@ -476,9 +468,7 @@ int avl_export_inorder(const AVLTree* tree, Reservation* out_array, int max_item
     return idx;
 }
 
-/* =========================================================================
- * 3. SIRALAMA (MERGESORT & QUICKSORT) + BINARY SEARCH
- * ========================================================================= */
+/* --- 3. Siralama (MergeSort & QuickSort) ve Binary Search --- */
 
 static void mergesort_merge(Reservation* arr, Reservation* tmp, int left, int mid, int right) {
     int i = left;
@@ -583,9 +573,7 @@ int bsearch_reservation_by_id(const Reservation* sorted_arr, int count, int targ
     return -1;
 }
 
-/* =========================================================================
- * BAGIMSIZ BIRIM TESTI (-DTEST_KISI1 ile derlenir)
- * ========================================================================= */
+/* --- Birim Testi (-DTEST_KISI1 ile derlenir) --- */
 #ifdef TEST_KISI1
 #include <assert.h>
 #include <stdio.h>
