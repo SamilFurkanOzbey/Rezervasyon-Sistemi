@@ -16,6 +16,7 @@ else
 endif
 
 MODUL_SRCS := kisi1_modul.c kisi2_modul.c
+GUI_SRCS   := salon_paneli.c
 HEADERS    := $(wildcard *.h)
 APP_BIN    := rezervasyon$(EXE)
 TEST_BIN   := test_engine$(EXE)
@@ -26,8 +27,8 @@ TEST2_BIN  := test_kisi2$(EXE)
 
 all: $(APP_BIN) $(TEST_BIN)
 
-$(APP_BIN): main.c booking_engine.c $(MODUL_SRCS) $(HEADERS)
-	$(CC) $(CFLAGS) main.c booking_engine.c $(MODUL_SRCS) -o $@
+$(APP_BIN): main.c booking_engine.c $(MODUL_SRCS) $(GUI_SRCS) $(HEADERS)
+	$(CC) $(CFLAGS) main.c booking_engine.c $(MODUL_SRCS) $(GUI_SRCS) -o $@
 
 $(TEST_BIN): test_engine.c booking_engine.c $(MODUL_SRCS) $(HEADERS)
 	$(CC) $(CFLAGS) test_engine.c booking_engine.c $(MODUL_SRCS) -o $@

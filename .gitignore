@@ -1,0 +1,9 @@
+# Derleme ciktilari (baslat.bat / Makefile yeniden uretir)
+*.exe
+*.o
+
+# Program calisirken kendisi uretir, depoya gerek yok
+sevban/gui_durum.js
+sevban/gui_durum.js.tmp
+sevban/kayitlar_cikti.csv
+sevban/kayitlar_cikti.json
