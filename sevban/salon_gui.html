@@ -49,6 +49,43 @@
   .yapi:hover .zbt{opacity:1}
   .zbt button{width:23px;height:20px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:#e9e1f2;font:600 13px/1 system-ui;cursor:pointer;padding:0}
   .zbt button:hover{border-color:var(--fosfor);color:var(--fosfor)}
+  /* Kod / Depo görünümleri */
+  .yb h2{padding-right:120px}
+  .zbt .gb{width:auto;padding:0 8px;font:600 11.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.2px}
+  .zbt .gb.acik{background:var(--fosfor);color:#16120a;border-color:var(--fosfor)}
+  .zbt .ayrac{width:6px}
+  .yapi.m-kod .zbt .zm,.yapi.m-depo .zbt .zm{display:none}
+  .yapi .alt{display:none}
+  .yapi.m-kod > :not(.yb):not(.zbt):not(.alt),.yapi.m-depo > :not(.yb):not(.zbt):not(.alt){display:none}
+  .yapi.m-kod .alt,.yapi.m-depo .alt{display:flex;flex-direction:column;flex:1;min-height:0}
+  .ksec{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px}
+  .ksec button{font:12px var(--mono);border:1px solid var(--line);background:var(--panel2);color:var(--muted);
+    border-radius:6px;padding:2px 7px;cursor:pointer}
+  .ksec button.acik{color:var(--text);border-color:#8a76a0;background:#33293f}
+  .kyer{font:11px var(--mono);color:var(--dim);margin-bottom:4px}
+  .kyer b{color:var(--muted);font-weight:600}
+  .kod{flex:1;min-height:0;overflow:auto;margin:0;background:#120e17;border:1px solid var(--line);border-radius:8px;
+    font:12px/1.5 var(--mono);padding:6px 0;tab-size:4}
+  .kod div{white-space:pre;padding:0 10px 0 0}
+  .kod div.imza{background:rgba(216,255,62,.08)}
+  .kod i{display:inline-block;width:44px;padding-right:10px;text-align:right;color:#5a4e68;font-style:normal;user-select:none}
+  .kod .y{color:#7d728c;font-style:italic} .kod .a{color:#ff8fb1} .kod .t{color:#7cc4ff}
+  .kod .s{color:#ffcf5c} .kod .n{color:#c9a7ff} .kod .f{color:#5fe0a2} .kod .p{color:#b9adc8}
+  .depo{flex:1;min-height:0;overflow:auto;font:12px/1.45 var(--mono)}
+  .depo .bas{color:var(--muted);margin:2px 0 6px;white-space:normal}
+  .depo .bas b{color:var(--text)} .depo .bas small{color:var(--dim);font-family:"Segoe UI",system-ui,sans-serif}
+  .depo table{border-collapse:collapse;width:100%;margin-bottom:10px}
+  .depo th{text-align:left;color:var(--dim);font-weight:600;font-size:11px;padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .depo td{padding:3px 6px;border-bottom:1px solid #2a2333;white-space:nowrap}
+  .depo td.ad{color:#c9a7ff} .depo td.nul{color:var(--dim)}
+  .depo td[data-p]{cursor:help;color:#7cc4ff}
+  .depo tr.fos td{background:rgba(216,255,62,.14)}
+  .depo tr.hedef td{background:rgba(124,196,255,.20)}
+  .depo td small{color:var(--dim)}
+  .depo .mtx td,.depo .mtx th{text-align:center}
+  .depo .mtx td.sifir{color:#4a405a}
+  .depo .bosyer{color:var(--dim);font-size:11px;margin:-6px 0 10px}
+  .depo .not{color:var(--dim);font-family:"Segoe UI",system-ui,sans-serif;font-size:12px}
   .dizi{display:flex;gap:4px;flex-wrap:wrap;font:12px var(--mono);margin-top:6px}
   .dizi div{border:1px solid var(--line);border-radius:5px;padding:2px 6px;background:var(--panel2)}
   .dizi div i{display:block;font-style:normal;color:var(--dim);font-size:10px}
@@ -608,6 +645,162 @@ for (const id of ["s-avl", "s-itv", "s-heap"]) {
   svg.parentElement.appendChild(d);
 }
 
+/* ================= Kod ve Depo görünümleri =================
+   Kod  : gui_kod.js -> C programı açılırken GERÇEK .c dosyalarından okuyup yazar.
+   Depo : gui_durum.js içindeki "bellek" -> yapıların bellekteki gerçek hali
+          (adresler, işaretçiler, diziler), çalışan programdan okunur. */
+const kartMod = {};            // kart id -> "kod" | "depo" | yok (görsel)
+const kodSecim = {};           // kart id -> seçili fonksiyon sırası
+let kodYuklendi = false;
+function kodYukle() {
+  if (kodYuklendi) return;
+  const s = document.createElement("script");
+  s.src = "gui_kod.js?t=" + Date.now();
+  s.onload = () => { s.remove(); if (window.SALON_KOD) { kodYuklendi = true; for (const id in kartMod) if (kartMod[id] === "kod") kodCiz(id); } };
+  s.onerror = () => s.remove();
+  document.head.appendChild(s);
+}
+const C_ANAHTAR = new Set("if else for while do return break continue switch case default goto sizeof typedef struct union enum static const extern inline".split(" "));
+const C_TIP = new Set("int char bool void long short unsigned signed float double size_t true false NULL Reservation MinHeap WaitQueue WaitNode ActionStack HistoryAction RoomGraph AVLNode AVLTree IntervalNode IntervalTree BookingSystem ActionType".split(" "));
+/* Basit C renklendirme: yorum, metin, anahtar kelime, tip, sayı, fonksiyon adı */
+function cRenk(satirlar) {
+  let blok = false;
+  return satirlar.map(sat => {
+    let o = "", i = 0;
+    while (i < sat.length) {
+      if (blok) {
+        const k = sat.indexOf("*/", i);
+        const son = k < 0 ? sat.length : k + 2;
+        o += `<span class="y">${esc(sat.slice(i, son))}</span>`; i = son; if (k >= 0) blok = false; continue;
+      }
+      const r = sat.slice(i);
+      let m;
+      if (r.startsWith("/*")) { blok = true; continue; }
+      if (r.startsWith("//")) { o += `<span class="y">${esc(r)}</span>`; break; }
+      if ((m = r.match(/^("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)/))) { o += `<span class="s">${esc(m[0])}</span>`; i += m[0].length; continue; }
+      if ((m = r.match(/^\d[\w.]*/))) { o += `<span class="n">${esc(m[0])}</span>`; i += m[0].length; continue; }
+      if ((m = r.match(/^[A-Za-z_]\w*/))) {
+        const w = m[0], sonra = r.slice(w.length).trimStart()[0];
+        o += C_ANAHTAR.has(w) ? `<span class="a">${w}</span>` : C_TIP.has(w) ? `<span class="t">${w}</span>` :
+             sonra === "(" ? `<span class="f">${w}</span>` : (/^[A-Z][A-Z0-9_]+$/.test(w) ? `<span class="n">${w}</span>` : w);
+        i += w.length; continue;
+      }
+      if (r[0] === "#") { o += `<span class="a">${esc(r)}</span>`; break; }
+      o += esc(r[0]); i++;
+    }
+    return o;
+  });
+}
+function altKutu(id) {
+  const k = document.getElementById(id);
+  let a = k.querySelector(":scope > .alt");
+  if (!a) { a = document.createElement("div"); a.className = "alt"; k.appendChild(a); }
+  return a;
+}
+function kodCiz(id) {
+  const a = altKutu(id);
+  const liste = window.SALON_KOD && window.SALON_KOD[id];
+  if (!liste) {
+    a.innerHTML = `<div class="not">Kod henüz okunmadı. Program .c dosyalarının yanında (sevban klasöründe) çalışmalı.</div>`;
+    kodYukle(); return;
+  }
+  const sec = Math.min(kodSecim[id] || 0, liste.length - 1), f = liste[sec];
+  let h = `<div class="ksec">` + liste.map((x, i) => `<button data-i="${i}" class="${i === sec ? "acik" : ""}">${x.ad}</button>`).join("") + `</div>`;
+  if (f.yok) h += `<div class="not">${f.dosya}: ${f.ad} — ${f.yok}</div>`;
+  else {
+    const son = f.bas + f.satirlar.length - 1;
+    h += `<div class="kyer"><b>${f.dosya}</b> · satır ${f.bas}–${son}</div><pre class="kod">` +
+      cRenk(f.satirlar).map((s, i) => `<div class="${f.bas + i === f.imza ? "imza" : ""}"><i>${f.bas + i}</i>${s}</div>`).join("") + `</pre>`;
+  }
+  a.innerHTML = h;
+  a.querySelectorAll(".ksec button").forEach(b => b.onclick = () => { kodSecim[id] = +b.dataset.i; kodCiz(id); });
+}
+
+const adr = x => x ? "0x…" + x.slice(-5) : "NULL";
+const ptd = x => x ? `<td data-p="${x}" title="0x${x}">${adr(x)}</td>` : `<td class="nul">NULL</td>`;
+const adtd = x => `<td class="ad" title="0x${x}">${adr(x)}</td>`;
+const dk = m => `${m} <small>${saatYaz(m)}</small>`;
+function depoCiz(id) {
+  const a = altKutu(id), d = son, B = d && d.bellek;
+  if (!B) { a.innerHTML = `<div class="not">Program bekleniyor.</div>`; return; }
+  const fos = new Set(); for (const c of d.degisim || []) fos.add(c.id); for (const x of d.ekVurgu || []) fos.add(x);
+  const sat = (idv, hucre) => `<tr class="${fos.has(idv) ? "fos" : ""}">${hucre}</tr>`;
+  let h = "";
+  if (id === "k-avl") {
+    const t = B.avl;
+    if (!t) h = `<div class="not">gösterilemiyor</div>`;
+    else h = `<div class="bas"><b>AVLTree</b> { root = ${adr(t.kok)}, count = ${t.count} } <small>· her düğüm ${t.dugum} bayt, malloc ile ayrı ayrı</small></div>
+      <table><tr><th>adres</th><th>res.id</th><th>height</th><th>left</th><th>right</th></tr>` +
+      t.dugumler.map(n => sat(n.id, adtd(n.a) + `<td>${n.id}</td><td>${n.h}</td>` + ptd(n.l) + ptd(n.r))).join("") + `</table>`;
+  } else if (id === "k-itv") {
+    const t = B.itv;
+    if (!t) h = `<div class="not">gösterilemiyor</div>`;
+    else h = `<div class="bas"><b>IntervalTree</b> { root = ${adr(t.kok)}, size = ${t.size} } <small>· her düğüm ${t.dugum} bayt · saatler dakika olarak tutulur</small></div>
+      <table><tr><th>adres</th><th>res.id</th><th>room</th><th>start_min</th><th>end_min</th><th>max_end</th><th>left</th><th>right</th></tr>` +
+      t.dugumler.map(n => sat(n.id, adtd(n.a) + `<td>${n.id}</td><td>${n.oda}</td><td>${dk(n.s)}</td><td>${dk(n.e)}</td><td>${dk(n.m)}</td>` + ptd(n.l) + ptd(n.r))).join("") + `</table>`;
+  } else if (id === "k-heap") {
+    const t = B.heap;
+    h = `<div class="bas"><b>MinHeap</b> { data = ${adr(t.data)}, size = ${t.size}, capacity = ${t.cap} } <small>· tek parça dizi, her eleman ${B.res} bayt (adresler ${B.res}'er artar)</small></div>
+      <table><tr><th>indis</th><th>adres</th><th>res.id</th><th>end_min</th><th>ebeveyn</th><th>çocuklar</th></tr>` +
+      t.dizi.map((n, i) => sat(n.id, `<td>data[${i}]</td>` + adtd(n.a) + `<td>${n.id}</td><td>${dk(n.e)}</td>` +
+        `<td>${i ? "[" + ((i - 1) >> 1) + "]" : "—"}</td><td>${[2 * i + 1, 2 * i + 2].filter(c => c < t.size).map(c => "[" + c + "]").join(" ") || "—"}</td>`)).join("") +
+      `</table><div class="bosyer">data[${t.size}] … data[${t.cap - 1}]: ${t.cap - t.size} boş yer (dolunca kapasite ikiye katlanır)</div>`;
+  } else if (id === "k-kuyruk") {
+    const t = B.kuyruk;
+    h = `<div class="bas"><b>WaitQueue</b> { head = ${adr(t.head)}, tail = ${adr(t.tail)}, count = ${t.count} } <small>· her düğüm ${t.dugum} bayt, next ile birbirine bağlı</small></div>
+      <table><tr><th>adres</th><th>res.id</th><th>priority</th><th>room</th><th>start_min</th><th>next</th></tr>` +
+      t.dugumler.map(n => sat(n.id, adtd(n.a) + `<td>${n.id}</td><td>${n.p}</td><td>${n.oda}</td><td>${dk(n.s)}</td>` + ptd(n.next))).join("") + `</table>` +
+      (t.count ? "" : `<div class="not">head = NULL: kuyruk boş</div>`);
+  } else if (id === "k-yigin") {
+    const yig = (ad, t) => `<div class="bas"><b>ActionStack ${ad}</b> { items = ${adr(t.items)}, top = ${t.top}, capacity = ${t.cap} } <small>· her eleman ${t.eleman} bayt</small></div>
+      <table><tr><th>indis</th><th>adres</th><th>type</th><th>before</th><th>after</th><th>group_id</th></tr>` +
+      t.dizi.slice().reverse().map((n, k) => { const i = t.dizi.length - 1 - k;
+        return sat(n.sid, `<td>items[${i}]${i === t.top ? " ← top" : ""}</td>` + adtd(n.a) + `<td>${n.tip}</td><td>#${n.oid} ${n.once}</td><td>#${n.sid} ${n.sonra}</td><td>${n.grup}</td>`); }).join("") +
+      `</table>` + (t.top < 0 ? `<div class="bosyer">top = −1: yığın boş</div>` : "");
+    h = yig("undo", B.undo) + yig("redo", B.redo);
+  } else if (id === "k-dij") {
+    const g = B.graf, dj = d.dijkstra;
+    h = `<div class="bas"><b>RoomGraph</b>.adj_weight[${g.n}][${g.n}] <small>· komşuluk matrisi, 0 = koridor yok</small></div>
+      <table class="mtx"><tr><th></th>${g.adj.map((_, j) => `<th>${j}</th>`).join("")}</tr>` +
+      g.adj.map((r, i) => `<tr><th>${i}</th>${r.map(v => `<td class="${v ? "" : "sifir"}">${v}</td>`).join("")}</tr>`).join("") + `</table>`;
+    if (dj) h += `<div class="bas"><b>graph_dijkstra</b>(kaynak = ${dj.kaynak}) çıktısı <small>· INF = 1000000000</small></div>
+      <table class="mtx"><tr><th></th>${dj.dist.map((_, j) => `<th>[${j}]</th>`).join("")}</tr>
+      <tr><th>dist</th>${dj.dist.map(v => `<td>${v < 0 ? "INF" : v}</td>`).join("")}</tr>
+      <tr><th>prev</th>${dj.prev.map(v => `<td class="${v < 0 ? "sifir" : ""}">${v}</td>`).join("")}</tr></table>`;
+  }
+  const kaydirma = a.querySelector(".depo") ? a.querySelector(".depo").scrollTop : 0;
+  a.innerHTML = `<div class="depo">${h}</div>`;
+  a.querySelector(".depo").scrollTop = kaydirma;
+  /* işaretçinin üstüne gelince gösterdiği düğümün satırı yansın */
+  a.querySelectorAll("td[data-p]").forEach(td => {
+    const hedef = () => [...a.querySelectorAll("td.ad")].filter(x => x.title === "0x" + td.dataset.p).map(x => x.parentElement);
+    td.onmouseenter = () => hedef().forEach(r => r.classList.add("hedef"));
+    td.onmouseleave = () => hedef().forEach(r => r.classList.remove("hedef"));
+  });
+}
+function modSec(id, mod) {
+  const k = document.getElementById(id);
+  kartMod[id] = kartMod[id] === mod ? null : mod;
+  k.classList.toggle("m-kod", kartMod[id] === "kod");
+  k.classList.toggle("m-depo", kartMod[id] === "depo");
+  k.querySelectorAll(".zbt .gb").forEach(b => b.classList.toggle("acik", b.dataset.m === kartMod[id]));
+  if (kartMod[id] === "kod") kodCiz(id);
+  else if (kartMod[id] === "depo") depoCiz(id);
+  else if (son) ciz(son);
+}
+for (const k of document.querySelectorAll(".perde-arkasi .yapi")) {
+  let z = k.querySelector(":scope > .zbt");
+  if (!z) { z = document.createElement("div"); z.className = "zbt"; k.appendChild(z); }
+  else z.querySelectorAll("button").forEach(b => b.classList.add("zm"));
+  const kb = document.createElement("button"), db = document.createElement("button"), ar = document.createElement("span");
+  kb.className = db.className = "gb"; ar.className = "ayrac zm";
+  kb.textContent = "Kod"; kb.title = "Kodda göster: bu yapının gerçek C fonksiyonları"; kb.dataset.m = "kod";
+  db.textContent = "Depo"; db.title = "Gerçek depoyu göster: bellekteki adresler, işaretçiler, diziler"; db.dataset.m = "depo";
+  kb.onclick = () => modSec(k.id, "kod"); db.onclick = () => modSec(k.id, "depo");
+  z.prepend(kb, db, ar);
+}
+kodYukle();
+
 function agacCiz(svg, kok, ust, alt, fosSet, bosMetin, W = 66) {
   svg.innerHTML = "";
   if (!kok) {
@@ -654,6 +847,7 @@ function agacCiz(svg, kok, ust, alt, fosSet, bosMetin, W = 66) {
 
 let oncekiYigin = null;
 function perdeCiz(d, vurgu) {
+  for (const id in kartMod) if (kartMod[id] === "depo") depoCiz(id);
   const fos = vurgu.kayitlar;
   const kart = (id, on) => document.getElementById(id).classList.toggle("fos", !!on);
   const agacta = (k, set) => { let v = false; (function g(n) { if (!n) return; if (set.has(n.i)) v = true; g(n.l); g(n.r); })(k); return v; };
