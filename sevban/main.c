@@ -175,7 +175,7 @@ static void menu_cubugu_yazdir(const BookingSystem* sys) {
     snprintf(satir[n++], 256, "%s=====================================================================%s",
              RENK_MAVI, RENK_SIFIR);
     snprintf(satir[n++], 256, " [1] Rezervasyon Yap   [2] Listele            [3] Rezervasyon Iptal");
-    snprintf(satir[n++], 256, " [4] Geri Al (Undo)    [5] Ileri Al (Redo)    [6] Zamani Ilerlet");
+    snprintf(satir[n++], 256, " [4] Geri Al (Undo)    [5] Ileri Al (Redo)    [6] Saati Ayarla");
     snprintf(satir[n++], 256, " [7] Ara / Salon Yolu  [8] Kaydet / Dosyalar  [9] Takvim / Yapilar");
     snprintf(satir[n++], 256, " [0] Cikis");
     snprintf(satir[n++], 256, "---------------------------------------------------------------------");
@@ -483,7 +483,7 @@ static void menu_iptal(BookingSystem* sys) {
     }
 }
 
-/* [6] Zamani ilerletme menusu */
+/* [6] Saati Ayarla menusu (simulasyon saati sadece ileri alinir) */
 static void menu_zaman_ilerlet(BookingSystem* sys) {
     char girdi[64], simdi_s[6], zaman_s[32];
     int hedef_dk, dusen = 0, biten;
@@ -500,7 +500,7 @@ static void menu_zaman_ilerlet(BookingSystem* sys) {
     }
     biten = system_advance_time(sys, hedef_dk, &dusen);
     if (biten < 0) {
-        HATA_YAZ("Zaman geri alinamaz veya 24:00'i gecemez.\n");
+        HATA_YAZ("Saat geri alinamaz (sadece ileri ayarlanir) ve 24:00'i gecemez.\n");
     } else {
         char s[6];
         saat_yaz(sys->current_min, s);
@@ -1077,7 +1077,7 @@ int main(int argc, char* argv[]) {
             }
             biten = system_advance_time(&sys, hedef_dk, &dusen);
             if (biten < 0) {
-                HATA_YAZ("Zaman geri alinamaz veya 24:00'i gecemez.\n");
+                HATA_YAZ("Saat geri alinamaz (sadece ileri ayarlanir) ve 24:00'i gecemez.\n");
             } else {
                 char s[6];
                 saat_yaz(sys.current_min, s);
