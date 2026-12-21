@@ -603,7 +603,7 @@ static void menu_dosya_islemleri(BookingSystem* sys) {
     printf("\n--- Dosya Islemleri ---\n");
     printf("  [Enter] Hizli Kaydet (kayitlar_cikti.csv ve kayitlar_cikti.json)\n");
     printf("  [1] Kaydet (dosya adini sen yaz)\n");
-    printf("  [2] Yukle (CSV'den rezervasyon)\n");
+    printf("  [2] Yukle (ornek dosyalar listelenir)\n");
     printf("  [3] Sistemi Sifirla\n");
     if (!satir_oku("Seciminiz [Enter = Hizli Kaydet]: ", girdi, sizeof(girdi))) return;
     if (sscanf(girdi, " %d", &secim) != 1) {
@@ -635,12 +635,49 @@ static void menu_dosya_islemleri(BookingSystem* sys) {
             hizli_kaydet(sys, yol);
         }
     } else if (secim == 2) {
-        int n;
-        if (!satir_oku("Rezervasyon CSV dosyasi [Enter = reservations.csv]: ", girdi, sizeof(girdi))) return;
-        if (sscanf(girdi, " %191s", yol) != 1) strcpy(yol, "reservations.csv");
+        /* [GUI] Yukle: mevcut kayitlar silinir (salon grafi kalir), secilen dosya yuklenir */
+        static const char* const ORNEKLER[] = {
+            "ornek_kalabalik.csv", "ornek_normal.csv", "ornek_bos.csv", "reservations.csv"
+        };
+        static const char* const ACIKLAMA[] = {
+            "30 kayit, cok cakisma, uzun yedek sirasi",
+            "8 kayit, 1 cakisma",
+            "hic kayit yok",
+            "programin acilista yukledigi 5 kayit"
+        };
+        int i, n, no, adet = 0;
+        const char* liste[4];
+        RoomGraph graf;
+        printf("Yuklenecek dosya (mevcut kayitlar silinir, salonlar ve koridorlar kalir):\n");
+        for (i = 0; i < 4; i++) {
+            if (!dosya_var_mi(ORNEKLER[i])) continue;
+            liste[adet] = ORNEKLER[i];
+            printf("  [%d] %-20s %s\n", adet + 1, ORNEKLER[i], ACIKLAMA[i]);
+            adet++;
+        }
+        if (!satir_oku("Numara ya da dosya adi (vazgecmek icin Enter): ", girdi, sizeof(girdi)) ||
+            sscanf(girdi, " %191s", yol) != 1) {
+            printf("Yukleme iptal edildi.\n");
+            return;
+        }
+        if (strchr(yol, '.') == NULL && sscanf(yol, "%d", &no) == 1) {
+            if (no < 1 || no > adet) { printf("Gecersiz numara.\n"); return; }
+            snprintf(yol, sizeof(yol), "%s", liste[no - 1]);
+        }
+        if (!dosya_var_mi(yol)) {
+            HATA_YAZ("Dosya bulunamadi: %.150s\n", yol);
+            return;
+        }
+        graf = sys->room_graph;                      /* koridorlari sakla */
+        n = sys->room_count;
+        system_destroy(sys);
+        system_init(sys, n);
+        sys->room_graph = graf;
+        system_advance_time(sys, GUN_BASLANGIC_DK, NULL);
         n = io_load_reservations_csv(sys, yol);
-        if (n < 0) HATA_YAZ("Dosya acilamadi: %s\n", yol);
-        else       printf("[+] %d kayit yuklendi: %s\n", n, yol);
+        if (n < 0) HATA_YAZ("Dosya acilamadi: %.150s\n", yol);
+        else       printf("[+] %d kayit yuklendi: %s (Aktif: %d, Yedek: %d)\n",
+                          n, yol, sys->itree.size, sys->waitlist.count);
     } else if (secim == 3) {
         int oda_sayisi;
         printf("Yeni salon sayisi (1..%d): ", MAX_ROOMS);
