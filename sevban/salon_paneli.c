@@ -1006,15 +1006,14 @@ static void yigin_json(FILE* fp, const ActionStack* st) {
 }
 
 /* ================================================================== */
-/* PERDE ARKASI: "Kod" ve "Depo" dugmeleri icin veri                   */
+/* PERDE ARKASI: "Kod" dugmesi icin veri                              */
 /* ================================================================== */
 /*
- * "Kod" dugmesi gercek .c dosyasini Antigravity IDE'de, fonksiyonun
- * tanimlandigi satirda acar. Satir numaralari ELLE YAZILMADI: program her
- * acilista kisi1_modul.c, kisi2_modul.c ve booking_engine.c dosyalarini
- * diskten okur, asagidaki listede adi gecen fonksiyonlarin hangi satirda
- * basladigini/bittigini bulup gui_kod.js'e yazar. Dosyaya satir eklenirse
- * bir sonraki acilista dugme yine dogru satira gider.
+ * "Kod" dugmesi: GUI'de gosterilen kod ELLE KOPYALANMADI. Program her
+ * acilista gercek .c dosyalarini (kisi1_modul.c, kisi2_modul.c,
+ * booking_engine.c) diskten okur, asagidaki listede adi gecen
+ * fonksiyonlari satir numaralariyla birlikte bulup gui_kod.js'e yazar.
+ * Yani dosyada bir satir degisirse, bir sonraki acilista GUI de degisir.
  */
 #define GUI_KOD_DOSYASI "gui_kod.js"
 #define KOD_SATIR_BOY   1024
@@ -1163,6 +1162,20 @@ static bool kod_fonksiyon_bul(char** s, int n, const char* ad, int* out_bas, int
     return false;
 }
 
+/* Kod satirini JSON metni olarak yazar: tab -> 4 bosluk, UTF-8 aynen. */
+static void kod_satir_json(FILE* fp, const char* s) {
+    fputc('"', fp);
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { fputc('\\', fp); fputc(c, fp); }
+        else if (c == '\t') fputs("    ", fp);
+        else if (c < 0x20) fputc(' ', fp);
+        else if (c == '<') fputs("\\u003c", fp);
+        else fputc(c, fp);
+    }
+    fputc('"', fp);
+}
+
 static void panel_kod_yaz(void) {
     size_t h, adet = sizeof(KOD_HEDEF) / sizeof(KOD_HEDEF[0]);
     const char* son_kart = "";
@@ -1171,11 +1184,11 @@ static void panel_kod_yaz(void) {
     snprintf(gecici, sizeof(gecici), "%s.tmp", GUI_KOD_DOSYASI);
     fp = fopen(gecici, "w");
     if (fp == NULL) return;
-    fprintf(fp, "/* salon_paneli.c, program acilirken gercek .c dosyalarindan uretti: fonksiyonlarin satir numaralari */\n");
+    fprintf(fp, "/* salon_paneli.c, program acilirken gercek .c dosyalarindan uretti - elle duzenlemeyin */\n");
     fprintf(fp, "window.SALON_KOD = {");
     for (h = 0; h < adet; h++) {
         const KodHedef* t = &KOD_HEDEF[h];
-        int n = 0, bas = 0, imza = 0, bit = 0;
+        int n = 0, bas = 0, imza = 0, bit = 0, i;
         char** s = kod_dosya_oku(t->dosya, &n);
         bool yeni_kart = strcmp(son_kart, t->kart) != 0;
         if (yeni_kart) fprintf(fp, "%s\n\"%s\":[", h ? "]," : "", t->kart);
@@ -1187,7 +1200,12 @@ static void panel_kod_yaz(void) {
         } else if (!kod_fonksiyon_bul(s, n, t->fonk, &bas, &imza, &bit)) {
             fprintf(fp, ",\"yok\":\"fonksiyon bulunamadi\"}");
         } else {
-            fprintf(fp, ",\"bas\":%d,\"imza\":%d,\"bit\":%d}", bas + 1, imza + 1, bit + 1);
+            fprintf(fp, ",\"bas\":%d,\"imza\":%d,\"satirlar\":[", bas + 1, imza + 1);
+            for (i = bas; i <= bit; i++) {
+                if (i > bas) fputc(',', fp);
+                kod_satir_json(fp, s[i]);
+            }
+            fprintf(fp, "]}");
         }
         kod_dosya_birak(s, n);
     }
@@ -1195,111 +1213,6 @@ static void panel_kod_yaz(void) {
     fclose(fp);
     remove(GUI_KOD_DOSYASI);
     rename(gecici, GUI_KOD_DOSYASI);
-}
-
-/*
- * "Depo" dugmesi: yapilarin bellekte GERCEKTEN nasil durdugu. Dugumlerin
- * adresleri, sol/sag/next isaretcileri, dizilerin indisleri ve kapasiteleri
- * calisan programin kendi belleginden okunur.
- */
-static void adres_yaz(FILE* fp, const void* p) {
-    if (p == NULL) fprintf(fp, "null");
-    else fprintf(fp, "\"%llx\"", (unsigned long long)(size_t)p);
-}
-
-static void bellek_avl_yaz(FILE* fp, const AynaAVL* d, int* adet) {
-    if (d == NULL || *adet >= 128) return;
-    if ((*adet)++) fputc(',', fp);
-    fprintf(fp, "{\"a\":"); adres_yaz(fp, d);
-    fprintf(fp, ",\"id\":%d,\"h\":%d,\"l\":", d->res.id, d->height);
-    adres_yaz(fp, d->left);  fprintf(fp, ",\"r\":");
-    adres_yaz(fp, d->right); fputc('}', fp);
-    bellek_avl_yaz(fp, d->left, adet);
-    bellek_avl_yaz(fp, d->right, adet);
-}
-
-static void bellek_itv_yaz(FILE* fp, const AynaInterval* d, int* adet) {
-    if (d == NULL || *adet >= 128) return;
-    if ((*adet)++) fputc(',', fp);
-    fprintf(fp, "{\"a\":"); adres_yaz(fp, d);
-    fprintf(fp, ",\"id\":%d,\"oda\":%d,\"s\":%d,\"e\":%d,\"m\":%d,\"l\":",
-            d->res.id, d->res.room_id, d->res.start_min, d->res.end_min, d->max_end);
-    adres_yaz(fp, d->left);  fprintf(fp, ",\"r\":");
-    adres_yaz(fp, d->right); fputc('}', fp);
-    bellek_itv_yaz(fp, d->left, adet);
-    bellek_itv_yaz(fp, d->right, adet);
-}
-
-static void bellek_yigin_yaz(FILE* fp, const ActionStack* st) {
-    int i;
-    fprintf(fp, "{\"items\":"); adres_yaz(fp, st->items);
-    fprintf(fp, ",\"top\":%d,\"cap\":%d,\"eleman\":%d,\"dizi\":[", st->top, st->capacity, (int)sizeof(HistoryAction));
-    for (i = 0; i <= st->top && i < 128; i++) {
-        const HistoryAction* a = &st->items[i];
-        fprintf(fp, "%s{\"a\":", i ? "," : ""); adres_yaz(fp, a);
-        fprintf(fp, ",\"tip\":\"%s\",\"oid\":%d,\"once\":\"%c\",\"sid\":%d,\"sonra\":\"%c\",\"grup\":%d}",
-                islem_adi(a->type), a->before_state.id, durum_harf(a->before_state.status),
-                a->after_state.id, durum_harf(a->after_state.status), a->group_id);
-    }
-    fprintf(fp, "]}");
-}
-
-static void bellek_yaz(FILE* fp, const BookingSystem* sys) {
-    const AynaAVL* avl_kok = (const AynaAVL*)(const void*)sys->avl_index.root;
-    const AynaInterval* itv_kok = (const AynaInterval*)(const void*)sys->itree.root;
-    const WaitNode* w;
-    int i, j, adet;
-
-    fprintf(fp, ",\n\"bellek\":{\"res\":%d", (int)sizeof(Reservation));
-
-    fprintf(fp, ",\n\"avl\":");
-    if (ayna_avl_say(avl_kok, 0) == sys->avl_index.count) {
-        fprintf(fp, "{\"kok\":"); adres_yaz(fp, avl_kok);
-        fprintf(fp, ",\"count\":%d,\"dugum\":%d,\"dugumler\":[", sys->avl_index.count, (int)sizeof(AynaAVL));
-        adet = 0; bellek_avl_yaz(fp, avl_kok, &adet);
-        fprintf(fp, "]}");
-    } else fprintf(fp, "false");
-
-    fprintf(fp, ",\n\"itv\":");
-    if (ayna_itv_say(itv_kok, 0) == sys->itree.size) {
-        fprintf(fp, "{\"kok\":"); adres_yaz(fp, itv_kok);
-        fprintf(fp, ",\"size\":%d,\"dugum\":%d,\"dugumler\":[", sys->itree.size, (int)sizeof(AynaInterval));
-        adet = 0; bellek_itv_yaz(fp, itv_kok, &adet);
-        fprintf(fp, "]}");
-    } else fprintf(fp, "false");
-
-    fprintf(fp, ",\n\"heap\":{\"data\":"); adres_yaz(fp, sys->active_heap.data);
-    fprintf(fp, ",\"size\":%d,\"cap\":%d,\"dizi\":[", sys->active_heap.size, sys->active_heap.capacity);
-    for (i = 0; i < sys->active_heap.size && i < 128; i++) {
-        const Reservation* r = &sys->active_heap.data[i];
-        fprintf(fp, "%s{\"a\":", i ? "," : ""); adres_yaz(fp, r);
-        fprintf(fp, ",\"id\":%d,\"oda\":%d,\"s\":%d,\"e\":%d}", r->id, r->room_id, r->start_min, r->end_min);
-    }
-    fprintf(fp, "]}");
-
-    fprintf(fp, ",\n\"kuyruk\":{\"head\":"); adres_yaz(fp, sys->waitlist.head);
-    fprintf(fp, ",\"tail\":"); adres_yaz(fp, sys->waitlist.tail);
-    fprintf(fp, ",\"count\":%d,\"dugum\":%d,\"dugumler\":[", sys->waitlist.count, (int)sizeof(WaitNode));
-    for (w = sys->waitlist.head, i = 0; w != NULL && i < 128; w = w->next, i++) {
-        fprintf(fp, "%s{\"a\":", i ? "," : ""); adres_yaz(fp, w);
-        fprintf(fp, ",\"id\":%d,\"oda\":%d,\"s\":%d,\"e\":%d,\"p\":%d,\"next\":",
-                w->res.id, w->res.room_id, w->res.start_min, w->res.end_min, w->res.priority);
-        adres_yaz(fp, w->next); fputc('}', fp);
-    }
-    fprintf(fp, "]}");
-
-    fprintf(fp, ",\n\"undo\":"); bellek_yigin_yaz(fp, &sys->undo_stack);
-    fprintf(fp, ",\n\"redo\":"); bellek_yigin_yaz(fp, &sys->redo_stack);
-
-    /* Graf: komsuluk matrisi (adj_weight), 0 = koridor yok */
-    fprintf(fp, ",\n\"graf\":{\"n\":%d,\"adj\":[", sys->room_graph.room_count);
-    for (i = 0; i < sys->room_graph.room_count; i++) {
-        fprintf(fp, "%s[", i ? "," : "");
-        for (j = 0; j < sys->room_graph.room_count; j++)
-            fprintf(fp, "%s%d", j ? "," : "", sys->room_graph.adj_weight[i][j]);
-        fputc(']', fp);
-    }
-    fprintf(fp, "]}}");
 }
 
 void panel_gui_yaz(const BookingSystem* sys, const char* komut) {
@@ -1447,7 +1360,6 @@ void panel_gui_yaz(const BookingSystem* sys, const char* komut) {
         fprintf(fp, "null");
     }
     perde_arkasi_yaz(fp, sys);
-    bellek_yaz(fp, sys);
     fprintf(fp, "\n};\n");
     fclose(fp);
 
