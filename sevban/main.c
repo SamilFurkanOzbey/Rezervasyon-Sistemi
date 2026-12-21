@@ -19,6 +19,9 @@
 #include "salon_paneli.h"   /* [GUI] gorsel salon paneli + GUI koprusu (Kisi 2) */
 
 /* [GUI] Hata mesajini hem cmd'ye yazar hem de GUI penceresinde kirmizi gosterir */
+/* [GUI] Gunun (ve GUI'deki gunluk cizelgenin) baslangic saati: 08:00 */
+#define GUN_BASLANGIC_DK (8 * 60)
+
 #define HATA_YAZ(...) do {                                   \
         char hata_metni_[260];                               \
         snprintf(hata_metni_, sizeof(hata_metni_), __VA_ARGS__); \
@@ -175,9 +178,9 @@ static void menu_cubugu_yazdir(const BookingSystem* sys) {
     snprintf(satir[n++], 256, "%s=====================================================================%s",
              RENK_MAVI, RENK_SIFIR);
     snprintf(satir[n++], 256, " [1] Rezervasyon Yap   [2] Listele            [3] Rezervasyon Iptal");
-    snprintf(satir[n++], 256, " [4] Geri Al (Undo)    [5] Ileri Al (Redo)    [6] Zamani Ilerlet");
-    snprintf(satir[n++], 256, " [7] Ara / Salon Yolu  [8] Kaydet / Dosyalar  [9] Takvim / Yapilar");
-    snprintf(satir[n++], 256, " [0] Cikis             [h] Yardim             [s] Salon Sec (GUI)");
+    snprintf(satir[n++], 256, " [4] Geri Al (Undo)    [5] Ileri Al (Redo)    [6] Saati Ayarla");
+    snprintf(satir[n++], 256, " [7] Ara / Salon Yolu  [8] Kaydet / Yukle    [9] Takvim / Yapilar");
+    snprintf(satir[n++], 256, " [0] Cikis");
     snprintf(satir[n++], 256, "---------------------------------------------------------------------");
     if (panel_secili_salon() >= 0) {
         snprintf(satir[n++], 256, " Saat: %s%s%s | Salon: 0..%d | Aktif: %s%d%s | Yedek: %s%d%s | Secili: S%d",
@@ -195,29 +198,6 @@ static void menu_cubugu_yazdir(const BookingSystem* sys) {
 
     for (i = 0; i < n; i++) satirlar[i] = satir[i];
     panel_menu_ile_yazdir(sys, satirlar, n);
-}
-
-static void yardim_yazdir(void) {
-    printf("\n--- Gelismis Komut Listesi (Menuye ek olarak dogrudan yazabilirsiniz) ---\n");
-    printf("  help                                      Komut listesini gosterir\n");
-    printf("  status                                    Sistem durumunu gosterir\n");
-    printf("  takvim                                    Gorsel salon zaman cizelgesini gosterir\n");
-    printf("  yapilar                                   Bellekteki veri yapilarini (Heap/Kuyruk/Stack/Graf) gosterir\n");
-    printf("  init <salon_sayisi>                       Sistemi sifirlar\n");
-    printf("  rooms <dosya.csv>                         Salon komsuluk grafini yukler\n");
-    printf("  load <dosya.csv>                          CSV'den rezervasyon yukler\n");
-    printf("  book <salon> <ad> <bas> <bit> [puan]      Yeni rezervasyon (orn: book 0 Ayse 09:30 11:00 2)\n");
-    printf("  cancel <id>                               Rezervasyon iptali\n");
-    printf("  advance <HH:MM>                           Simule zamani ilerletir (orn: advance 11:00)\n");
-    printf("  undo / redo                               Son islemi geri alir / tekrar uygular\n");
-    printf("  list [all | active | waitlist]            Kayitlari listeler\n");
-    printf("  find <id>                                 ID ile kayit arar\n");
-    printf("  path <kaynak> <hedef>                     Salonlar arasi en kisa yolu bulur\n");
-    printf("  save <csv|json> <dosya>                   Kayitlari dosyaya yazar\n");
-    printf("  s <salon>                                 [GUI] Salonu secer, salon kartini gosterir (s = secimi kaldir)\n");
-    printf("  panel [ascii | utf8]                      [GUI] Menunun yanindaki konsol haritasini acar/kapatir\n");
-    printf("  quit                                      Programdan cikar\n");
-    printf("  (GUI penceresi: salon_gui.html - cmd'de yazdiginiz her komut orada fosforla isaretlenir)\n");
 }
 
 static void listele(const BookingSystem* sys, const char* filtre) {
@@ -284,7 +264,9 @@ static void rezervasyon_uygula(BookingSystem* sys, int oda, int kul,
     int yeni_id = -1, oneri_sayisi = 0;
     TimeSuggestion oneriler[MAX_ONERI];
     char bas_s[6], bit_s[6];
-    BookingOutcome sonuc = system_request_booking(
+    BookingOutcome sonuc;
+    panel_gui_itv_sorgu(sys, oda, bas_dk, bit_dk);   /* [GUI] interval agaci sorgusunu kaydet */
+    sonuc = system_request_booking(
         sys, oda, kul, bas_dk, bit_dk, oncelik,
         &yeni_id, oneriler, MAX_ONERI, &oneri_sayisi);
 
@@ -506,7 +488,7 @@ static void menu_iptal(BookingSystem* sys) {
     }
 }
 
-/* [6] Zamani ilerletme menusu */
+/* [6] Saati Ayarla menusu (simulasyon saati sadece ileri alinir) */
 static void menu_zaman_ilerlet(BookingSystem* sys) {
     char girdi[64], simdi_s[6], zaman_s[32];
     int hedef_dk, dusen = 0, biten;
@@ -523,7 +505,7 @@ static void menu_zaman_ilerlet(BookingSystem* sys) {
     }
     biten = system_advance_time(sys, hedef_dk, &dusen);
     if (biten < 0) {
-        HATA_YAZ("Zaman geri alinamaz veya 24:00'i gecemez.\n");
+        HATA_YAZ("Saat geri alinamaz (sadece ileri ayarlanir) ve 24:00'i gecemez.\n");
     } else {
         char s[6];
         saat_yaz(sys->current_min, s);
@@ -587,62 +569,116 @@ static void menu_ara_veya_yol(const BookingSystem* sys) {
 }
 
 /* [8] Hizli kaydetme ve dosya islemleri */
+/* [GUI] Dosya islemleri menusu (sadelestirildi):
+ *   Enter = hizli kaydet (kayitlar_cikti.csv + kayitlar_cikti.json)
+ *   [1] Kaydet: dosya adini sorar (.csv / .json; uzantisizsa ikisi de)
+ *   [2] Yukle : CSV'den rezervasyon yukler
+ *   [3] Sistemi sifirla
+ * Menuden kalkan "salon grafi yukle" icin "rooms <dosya.csv>" komutu calismaya devam eder. */
+static bool uzanti_mi(const char* ad, const char* uzanti) {
+    size_t a = strlen(ad), u = strlen(uzanti);
+    return a > u && strcmp(ad + a - u, uzanti) == 0;
+}
+
+static void hizli_kaydet(BookingSystem* sys, const char* kok) {
+    char csv[200], json[200], bilgi[420];
+    bool ok_csv, ok_json;
+    snprintf(csv, sizeof(csv), "%s.csv", kok);
+    snprintf(json, sizeof(json), "%s.json", kok);
+    ok_csv = io_save_reservations_csv(sys, csv);
+    ok_json = io_save_reservations_json(sys, json);
+    if (ok_csv && ok_json) {
+        printf("[+] Kaydedildi: %s ve %s\n", csv, json);
+        snprintf(bilgi, sizeof(bilgi), "%s, %s", csv, json);
+        panel_gui_bilgi("kaydet", bilgi);
+    } else {
+        HATA_YAZ("Dosya yazilamadi (acik bir programda kilitli olabilir): %.120s\n", ok_csv ? json : csv);
+    }
+}
+
 static void menu_dosya_islemleri(BookingSystem* sys) {
     char girdi[256], yol[192];
     int secim = 0;
 
-    printf("\n--- Dosya ve Sistem Islemleri ---\n");
-    printf("  [1] Hizli Kaydet (kayitlar_cikti.csv ve kayitlar_cikti.json)\n");
-    printf("  [2] Ozel Dosya Adiyla Kaydet (CSV veya JSON)\n");
-    printf("  [3] CSV'den Rezervasyon Yukle\n");
-    printf("  [4] CSV'den Salon Grafi Yukle\n");
-    printf("  [5] Sistemi Sifirla\n");
-    if (!satir_oku("Seciminiz: ", girdi, sizeof(girdi)) || sscanf(girdi, " %d", &secim) != 1) {
+    printf("\n--- Dosya Islemleri ---\n");
+    printf("  [Enter] Hizli Kaydet (kayitlar_cikti.csv ve kayitlar_cikti.json)\n");
+    printf("  [1] Kaydet (dosya adini sen yaz)\n");
+    printf("  [2] Yukle (ornek dosyalar listelenir)\n");
+    printf("  [3] Sistemi Sifirla\n");
+    if (!satir_oku("Seciminiz [Enter = Hizli Kaydet]: ", girdi, sizeof(girdi))) return;
+    if (sscanf(girdi, " %d", &secim) != 1) {
+        char c;
+        if (sscanf(girdi, " %c", &c) == 1) {        /* sayi olmayan bir sey yazildi */
+            printf("Gecersiz secim.\n");
+            return;
+        }
+        hizli_kaydet(sys, "kayitlar_cikti");     /* sadece Enter */
         return;
     }
 
     if (secim == 1) {
-        bool ok_csv = io_save_reservations_csv(sys, "kayitlar_cikti.csv");
-        bool ok_json = io_save_reservations_json(sys, "kayitlar_cikti.json");
-        if (ok_csv && ok_json) {
-            printf("[+] Basariyla kaydedildi: kayitlar_cikti.csv ve kayitlar_cikti.json\n");
-            panel_gui_bilgi("kaydet", "kayitlar_cikti.csv ve kayitlar_cikti.json");
-        } else {
-            HATA_YAZ("Dosyalar yazilirken sorun olustu.\n");
-        }
-    } else if (secim == 2) {
-        char tur[16];
-        if (!satir_oku("Format ve dosya adi (orn: csv sonuc.csv veya json sonuc.json): ",
-                       girdi, sizeof(girdi)) ||
-            sscanf(girdi, " %15s %191s", tur, yol) != 2) {
-            printf("Kullanim: <csv|json> <dosya_adi>\n");
+        if (!satir_oku("Dosya adi (orn: sonuc.csv, sonuc.json; uzantisiz yazarsan ikisi de): ",
+                       girdi, sizeof(girdi)) || sscanf(girdi, " %191s", yol) != 1) {
+            printf("Dosya adi girilmedi, kaydedilmedi.\n");
             return;
         }
-        if (strcmp(tur, "csv") == 0 && io_save_reservations_csv(sys, yol)) {
-            printf("[+] Kaydedildi: %s\n", yol);
-            panel_gui_bilgi("kaydet", yol);
-        } else if (strcmp(tur, "json") == 0 && io_save_reservations_json(sys, yol)) {
-            printf("[+] Kaydedildi: %s\n", yol);
-            panel_gui_bilgi("kaydet", yol);
+        if (uzanti_mi(yol, ".csv") || uzanti_mi(yol, ".json")) {
+            bool csv_mi = uzanti_mi(yol, ".csv");
+            bool ok = csv_mi ? io_save_reservations_csv(sys, yol) : io_save_reservations_json(sys, yol);
+            if (ok) {
+                printf("[+] Kaydedildi: %s\n", yol);
+                panel_gui_bilgi("kaydet", yol);
+            } else {
+                HATA_YAZ("Dosya yazilamadi (acik bir programda kilitli olabilir): %.120s\n", yol);
+            }
         } else {
-            HATA_YAZ("Format 'csv'/'json' olmali ve dosya yazilabilmelidir.\n");
+            hizli_kaydet(sys, yol);
         }
-    } else if (secim == 3) {
-        int n;
-        if (!satir_oku("Rezervasyon CSV dosyasi [Enter = reservations.csv]: ", girdi, sizeof(girdi))) return;
-        if (sscanf(girdi, " %191s", yol) != 1) strcpy(yol, "reservations.csv");
+    } else if (secim == 2) {
+        /* [GUI] Yukle: mevcut kayitlar silinir (salon grafi kalir), secilen dosya yuklenir */
+        static const char* const ORNEKLER[] = {
+            "ornek_kalabalik.csv", "ornek_normal.csv", "ornek_bos.csv", "reservations.csv"
+        };
+        static const char* const ACIKLAMA[] = {
+            "30 kayit, cok cakisma, uzun yedek sirasi",
+            "8 kayit, 1 cakisma",
+            "hic kayit yok",
+            "programin acilista yukledigi 5 kayit"
+        };
+        int i, n, no, adet = 0;
+        const char* liste[4];
+        RoomGraph graf;
+        printf("Yuklenecek dosya (mevcut kayitlar silinir, salonlar ve koridorlar kalir):\n");
+        for (i = 0; i < 4; i++) {
+            if (!dosya_var_mi(ORNEKLER[i])) continue;
+            liste[adet] = ORNEKLER[i];
+            printf("  [%d] %-20s %s\n", adet + 1, ORNEKLER[i], ACIKLAMA[i]);
+            adet++;
+        }
+        if (!satir_oku("Numara ya da dosya adi (vazgecmek icin Enter): ", girdi, sizeof(girdi)) ||
+            sscanf(girdi, " %191s", yol) != 1) {
+            printf("Yukleme iptal edildi.\n");
+            return;
+        }
+        if (strchr(yol, '.') == NULL && sscanf(yol, "%d", &no) == 1) {
+            if (no < 1 || no > adet) { printf("Gecersiz numara.\n"); return; }
+            snprintf(yol, sizeof(yol), "%s", liste[no - 1]);
+        }
+        if (!dosya_var_mi(yol)) {
+            HATA_YAZ("Dosya bulunamadi: %.150s\n", yol);
+            return;
+        }
+        graf = sys->room_graph;                      /* koridorlari sakla */
+        n = sys->room_count;
+        system_destroy(sys);
+        system_init(sys, n);
+        sys->room_graph = graf;
+        system_advance_time(sys, GUN_BASLANGIC_DK, NULL);
         n = io_load_reservations_csv(sys, yol);
-        if (n < 0) HATA_YAZ("Dosya acilamadi: %s\n", yol);
-        else       printf("[+] %d kayit yuklendi: %s\n", n, yol);
-    } else if (secim == 4) {
-        if (!satir_oku("Salon grafi CSV dosyasi [Enter = rooms.csv]: ", girdi, sizeof(girdi))) return;
-        if (sscanf(girdi, " %191s", yol) != 1) strcpy(yol, "rooms.csv");
-        if (io_load_rooms_csv(sys, yol)) {
-            printf("[+] Salon grafi yuklendi (%d salon): %s\n", sys->room_count, yol);
-        } else {
-            HATA_YAZ("Salon dosyasi yuklenemedi: %s\n", yol);
-        }
-    } else if (secim == 5) {
+        if (n < 0) HATA_YAZ("Dosya acilamadi: %.150s\n", yol);
+        else       printf("[+] %d kayit yuklendi: %s (Aktif: %d, Yedek: %d)\n",
+                          n, yol, sys->itree.size, sys->waitlist.count);
+    } else if (secim == 3) {
         int oda_sayisi;
         printf("Yeni salon sayisi (1..%d): ", MAX_ROOMS);
         fflush(stdout);
@@ -654,7 +690,10 @@ static void menu_dosya_islemleri(BookingSystem* sys) {
         }
         system_destroy(sys);
         system_init(sys, oda_sayisi);
+        system_advance_time(sys, GUN_BASLANGIC_DK, NULL);   /* [GUI] gun 08:00'de baslar */
         printf("[+] Sistem %d salon ile sifirlandi.\n", oda_sayisi);
+    } else {
+        printf("Gecersiz secim.\n");
     }
 }
 
@@ -935,6 +974,8 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "Sistem baslatilamadi!\n");
         return 1;
     }
+    /* [GUI] Simulasyon saati 00:00 yerine gunluk cizelgenin basi olan 08:00'de baslar */
+    system_advance_time(&sys, GUN_BASLANGIC_DK, NULL);
 
     printf("Salon Rezervasyon Sistemi baslatildi.\n");
     panel_kullanicilari_yukle(KULLANICI_DOSYASI);   /* [GUI] isim <-> numara defteri */
@@ -971,7 +1012,7 @@ int main(int argc, char* argv[]) {
             gui_bekliyor = false;
         }
         menu_cubugu_yazdir(&sys);
-        printf("Seciminiz (0-9 veya komut)> ");
+        printf("Seciminiz (0-9)> ");
         fflush(stdout);
 
         if (fgets(satir, sizeof(satir), stdin) == NULL) {
@@ -1015,24 +1056,6 @@ int main(int argc, char* argv[]) {
             gorsel_takvim_yazdir(&sys);
         } else if (strcmp(komut, "yapilar") == 0) {
             veri_yapilari_yazdir(&sys);
-        } else if (strcmp(komut, "h") == 0 || strcmp(komut, "help") == 0) {
-            yardim_yazdir();
-        } else if (strcmp(komut, "s") == 0 || strcmp(komut, "sec") == 0) {
-            /* [GUI] salon secimi: "s 2" -> Salon 2 karti; sadece "s" -> sor */
-            int no;
-            if (sscanf(satir, " %*s %d", &no) != 1) {
-                char girdi[64];
-                printf("Salon numarasi (0-%d, Enter = secimi kaldir): ", sys.room_count - 1);
-                fflush(stdout);
-                if (fgets(girdi, sizeof(girdi), stdin) == NULL || sscanf(girdi, " %d", &no) != 1) {
-                    no = -1;
-                }
-            }
-            panel_salon_sec(&sys, no);
-        } else if (strcmp(komut, "panel") == 0) {
-            char arg[16] = "";
-            sscanf(satir, " %*s %15s", arg);
-            panel_komutu(arg);
         }
         /* Dogrudan metin komutlari (geriye donuk tam uyumluluk) */
         else if (strcmp(komut, "status") == 0) {
@@ -1049,6 +1072,7 @@ int main(int argc, char* argv[]) {
             }
             system_destroy(&sys);
             system_init(&sys, oda_sayisi);
+            system_advance_time(&sys, GUN_BASLANGIC_DK, NULL);   /* [GUI] gun 08:00'de baslar */
             printf("Sistem %d salon ile sifirlandi.\n", oda_sayisi);
         } else if (strcmp(komut, "rooms") == 0) {
             char yol[192];
@@ -1118,7 +1142,7 @@ int main(int argc, char* argv[]) {
             }
             biten = system_advance_time(&sys, hedef_dk, &dusen);
             if (biten < 0) {
-                HATA_YAZ("Zaman geri alinamaz veya 24:00'i gecemez.\n");
+                HATA_YAZ("Saat geri alinamaz (sadece ileri ayarlanir) ve 24:00'i gecemez.\n");
             } else {
                 char s[6];
                 saat_yaz(sys.current_min, s);
@@ -1182,7 +1206,7 @@ int main(int argc, char* argv[]) {
             if (ok) { printf("Kaydedildi: %s\n", yol); panel_gui_bilgi("kaydet", yol); }
             else    HATA_YAZ("Dosya yazilamadi.\n");
         } else {
-            printf("Bilinmeyen secim/komut: %s (0-9 arasi sayi veya 'h' yazabilirsiniz)\n", komut);
+            printf("Bilinmeyen secim/komut: %s (0-9 arasi bir sayi yazin)\n", komut);
             panel_gui_bilgi("hata", "Bilinmeyen komut");
         }
     }

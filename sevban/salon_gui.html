@@ -49,6 +49,40 @@
   .yapi:hover .zbt{opacity:1}
   .zbt button{width:23px;height:20px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:#e9e1f2;font:600 13px/1 system-ui;cursor:pointer;padding:0}
   .zbt button:hover{border-color:var(--fosfor);color:var(--fosfor)}
+  /* Kod görünümü */
+  .yb h2{padding-right:90px}
+  .zbt .gb{width:auto;padding:0 8px;font:600 11.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.2px}
+  .zbt .gb.acik{background:var(--fosfor);color:#16120a;border-color:var(--fosfor)}
+  .zbt .ayrac{width:6px}
+  .yapi.m-kod .zbt .zm{display:none}
+  .yapi .alt{display:none}
+  .yapi.m-kod > :not(.yb):not(.zbt):not(.alt){display:none}
+  .yapi.m-kod .alt{display:flex;flex-direction:column;flex:1;min-height:0}
+  .ksec{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px}
+  .ksec button{font:12px var(--mono);border:1px solid var(--line);background:var(--panel2);color:var(--muted);
+    border-radius:6px;padding:2px 7px;cursor:pointer}
+  .ksec button.acik{color:var(--text);border-color:#8a76a0;background:#33293f}
+  .kyer{font:11px var(--mono);color:var(--dim);margin-bottom:4px}
+  .kyer b{color:var(--muted);font-weight:600}
+  .kyer .ac{margin-left:8px;color:var(--dim);cursor:pointer;text-decoration:underline dotted}
+  .kyer .ac:hover{color:var(--fosfor)}
+  .kod{flex:1;min-height:0;overflow:auto;margin:0;background:#120e17;border:1px solid var(--line);border-radius:8px;
+    font:12px/1.5 var(--mono);padding:6px 0;tab-size:4}
+  .kod div{white-space:pre;padding:0 10px 0 0}
+  .kod div.imza{background:rgba(216,255,62,.08)}
+  .kod i{display:inline-block;width:44px;padding-right:10px;text-align:right;color:#5a4e68;font-style:normal;user-select:none}
+  .kod .y{color:#7d728c;font-style:italic} .kod .a{color:#ff8fb1} .kod .t{color:#7cc4ff}
+  .kod .s{color:#ffcf5c} .kod .n{color:#c9a7ff} .kod .f{color:#5fe0a2} .kod .p{color:#b9adc8}
+  .itv-sorgu{font-size:12px;color:var(--muted);background:#120e17;border:1px solid var(--line);border-radius:8px;
+    padding:5px 9px;margin-bottom:4px;line-height:1.45}
+  .itv-sorgu b{color:var(--text);margin-right:6px}
+  .itv-sorgu div{color:var(--text)}
+  .itv-sorgu small{color:var(--dim)}
+  .itv-sorgu .kirmizi{color:var(--dolu);font-weight:600} .itv-sorgu .yesil{color:var(--bos);font-weight:600}
+  .itv-sorgu .atla{color:var(--bekle)}
+  .itv-sorgu button{margin-left:8px;font:11px "Segoe UI",system-ui,sans-serif;background:var(--panel2);color:var(--muted);
+    border:1px solid var(--line);border-radius:6px;padding:1px 7px;cursor:pointer}
+  .itv-sorgu button:hover{color:var(--fosfor);border-color:var(--fosfor)}
   .dizi{display:flex;gap:4px;flex-wrap:wrap;font:12px var(--mono);margin-top:6px}
   .dizi div{border:1px solid var(--line);border-radius:5px;padding:2px 6px;background:var(--panel2)}
   .dizi div i{display:block;font-style:normal;color:var(--dim);font-size:10px}
@@ -80,6 +114,10 @@
   .saat{font:700 34px/1 var(--mono);letter-spacing:1px;border-radius:6px;padding:0 4px}
   @keyframes saatParla{0%{background:var(--fosfor);color:#16120a}100%{background:transparent;color:var(--text)}}
   .saat.degisti{animation:saatParla 1.6s ease-out}
+  .bildirim{margin-left:auto;align-self:center;font-size:12.5px;color:var(--bos);border:1px solid rgba(95,224,162,.45);
+    background:rgba(95,224,162,.08);border-radius:999px;padding:4px 12px;opacity:0;transition:opacity .4s}
+  .bildirim.goster{opacity:1}
+  .bildirim small{color:var(--muted);margin-left:6px}
   .baglanti{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);
     padding:6px 10px;border:1px solid var(--line);border-radius:999px}
   .baglanti i{width:9px;height:9px;border-radius:50%;background:var(--dim)}
@@ -115,6 +153,7 @@
 <nav class="sekmeler">
   <button class="sekme secili" data-sekme="bina">Bina</button>
   <button class="sekme" data-sekme="perde">Perde arkası <small>veri yapıları</small></button>
+  <div class="bildirim" id="bildirim"></div>
 </nav>
 <div class="uygulama" id="sekme-bina">
   <section class="kart harita">
@@ -141,6 +180,7 @@
   </section>
   <section class="kart yapi" id="k-itv">
     <div class="yb"><h2>Interval ağacı</h2><span>aktif kayıtlar, başlangıç saatine göre · ▲ = alt ağaçtaki en geç bitiş</span></div>
+    <div class="itv-sorgu" id="itv-sorgu" hidden></div>
     <svg id="s-itv"></svg>
   </section>
   <section class="kart yapi" id="k-heap">
@@ -153,8 +193,8 @@
     <div class="zincir" id="d-kuyruk"></div>
   </section>
   <section class="kart yapi" id="k-yigin">
-    <div class="yb"><h2>Geri al / İleri al</h2><span>iki yığın (stack) · son giren ilk çıkar</span></div>
-    <div class="yiginlar"><div><b>Undo</b><div class="yigin" id="d-undo"></div></div><div><b>Redo</b><div class="yigin" id="d-redo"></div></div></div>
+    <div class="yb"><h2>Yığınlar</h2><span>iki yığın (stack) · son giren ilk çıkar</span></div>
+    <div class="yiginlar"><div><b>Geri al yığını</b><div class="yigin" id="d-undo"></div></div><div><b>İleri al yığını</b><div class="yigin" id="d-redo"></div></div></div>
   </section>
   <section class="kart yapi" id="k-dij">
     <div class="yb"><h2>Dijkstra</h2><span id="dij-alt">salonlar arası en kısa mesafe · O(V²)</span></div>
@@ -608,6 +648,171 @@ for (const id of ["s-avl", "s-itv", "s-heap"]) {
   svg.parentElement.appendChild(d);
 }
 
+/* ================= Kod görünümü =================
+   gui_kod.js -> C programı açılırken GERÇEK .c dosyalarından okuyup yazar
+   (fonksiyonlar, gerçek satır numaralarıyla; elle kopyalanmış kod yok). */
+const kartMod = {};            // kart id -> "kod" | yok (görsel)
+/* İsteğe bağlı: aynı dosyayı Antigravity IDE'de o satırda aç */
+function dosyaAc(dosya, satir) {
+  location.href = `antigravity-ide://file${location.pathname.replace(/[^/]*$/, "")}${dosya}:${satir || 1}:1`;
+}
+const kodSecim = {};           // kart id -> seçili fonksiyon sırası
+let kodYuklendi = false;
+function kodYukle() {
+  if (kodYuklendi) return;
+  const s = document.createElement("script");
+  s.src = "gui_kod.js?t=" + Date.now();
+  s.onload = () => { s.remove(); if (window.SALON_KOD) { kodYuklendi = true; for (const id in kartMod) if (kartMod[id] === "kod") kodCiz(id); } };
+  s.onerror = () => s.remove();
+  document.head.appendChild(s);
+}
+const C_ANAHTAR = new Set("if else for while do return break continue switch case default goto sizeof typedef struct union enum static const extern inline".split(" "));
+const C_TIP = new Set("int char bool void long short unsigned signed float double size_t true false NULL Reservation MinHeap WaitQueue WaitNode ActionStack HistoryAction RoomGraph AVLNode AVLTree IntervalNode IntervalTree BookingSystem ActionType".split(" "));
+/* Basit C renklendirme: yorum, metin, anahtar kelime, tip, sayı, fonksiyon adı */
+function cRenk(satirlar) {
+  let blok = false;
+  return satirlar.map(sat => {
+    let o = "", i = 0;
+    while (i < sat.length) {
+      if (blok) {
+        const k = sat.indexOf("*/", i);
+        const son = k < 0 ? sat.length : k + 2;
+        o += `<span class="y">${esc(sat.slice(i, son))}</span>`; i = son; if (k >= 0) blok = false; continue;
+      }
+      const r = sat.slice(i);
+      let m;
+      if (r.startsWith("/*")) { blok = true; continue; }
+      if (r.startsWith("//")) { o += `<span class="y">${esc(r)}</span>`; break; }
+      if ((m = r.match(/^("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)/))) { o += `<span class="s">${esc(m[0])}</span>`; i += m[0].length; continue; }
+      if ((m = r.match(/^\d[\w.]*/))) { o += `<span class="n">${esc(m[0])}</span>`; i += m[0].length; continue; }
+      if ((m = r.match(/^[A-Za-z_]\w*/))) {
+        const w = m[0], sonra = r.slice(w.length).trimStart()[0];
+        o += C_ANAHTAR.has(w) ? `<span class="a">${w}</span>` : C_TIP.has(w) ? `<span class="t">${w}</span>` :
+             sonra === "(" ? `<span class="f">${w}</span>` : (/^[A-Z][A-Z0-9_]+$/.test(w) ? `<span class="n">${w}</span>` : w);
+        i += w.length; continue;
+      }
+      if (r[0] === "#") { o += `<span class="a">${esc(r)}</span>`; break; }
+      o += esc(r[0]); i++;
+    }
+    return o;
+  });
+}
+function altKutu(id) {
+  const k = document.getElementById(id);
+  let a = k.querySelector(":scope > .alt");
+  if (!a) { a = document.createElement("div"); a.className = "alt"; k.appendChild(a); }
+  return a;
+}
+function kodCiz(id) {
+  const a = altKutu(id);
+  const liste = window.SALON_KOD && window.SALON_KOD[id];
+  if (!liste) {
+    a.innerHTML = `<div class="not">Kod henüz okunmadı. Program .c dosyalarının yanında (sevban klasöründe) çalışmalı.</div>`;
+    kodYukle(); return;
+  }
+  const sec = Math.min(kodSecim[id] || 0, liste.length - 1), f = liste[sec];
+  let h = `<div class="ksec">` + liste.map((x, i) => `<button data-i="${i}" class="${i === sec ? "acik" : ""}">${x.ad}</button>`).join("") + `</div>`;
+  if (f.yok) h += `<div class="not">${f.dosya}: ${f.ad} — ${f.yok}</div>`;
+  else {
+    const son = f.bas + f.satirlar.length - 1;
+    h += `<div class="kyer"><b>${f.dosya}</b> · satır ${f.bas}–${son} <a class="ac" title="Antigravity IDE'de bu satırda aç">Antigravity'de aç ↗</a></div><pre class="kod">` +
+      cRenk(f.satirlar).map((s, i) => `<div class="${f.bas + i === f.imza ? "imza" : ""}"><i>${f.bas + i}</i>${s}</div>`).join("") + `</pre>`;
+  }
+  a.innerHTML = h;
+  const ac = a.querySelector(".kyer .ac"); if (ac) ac.onclick = () => dosyaAc(f.dosya, f.imza);
+  a.querySelectorAll(".ksec button").forEach(b => b.onclick = () => { kodSecim[id] = +b.dataset.i; kodCiz(id); });
+}
+
+function modSec(id, mod) {
+  const k = document.getElementById(id);
+  kartMod[id] = kartMod[id] === mod ? null : mod;
+  k.classList.toggle("m-kod", kartMod[id] === "kod");
+  k.querySelectorAll(".zbt .gb").forEach(b => b.classList.toggle("acik", b.dataset.m === kartMod[id]));
+  if (kartMod[id] === "kod") kodCiz(id);
+  else if (son) ciz(son);
+}
+for (const k of document.querySelectorAll(".perde-arkasi .yapi")) {
+  let z = k.querySelector(":scope > .zbt");
+  if (!z) { z = document.createElement("div"); z.className = "zbt"; k.appendChild(z); }
+  else z.querySelectorAll("button").forEach(b => b.classList.add("zm"));
+  const kb = document.createElement("button"), ar = document.createElement("span");
+  kb.className = "gb"; ar.className = "ayrac zm";
+  kb.textContent = "Kod"; kb.title = "Kodda göster: bu yapının gerçek C fonksiyonları"; kb.dataset.m = "kod";
+  kb.onclick = () => modSec(k.id, "kod");
+  z.prepend(kb, ar);
+}
+kodYukle();
+
+/* ============ Interval ağacı sorgusu: adım adım ============
+   Yeni rezervasyon talebinde C programı "bu salonda bu saatlerle çakışan kayıt
+   var mı?" sorusunu interval ağacına sorar (itree_has_conflict). Hangi düğümlere
+   bakıldığı ve hangi dalların max_end sayesinde hiç gezilmeden atlandığı C'den
+   (gui_durum.js "itvSorgu") gelir; burada sadece sırayla oynatılır. */
+let itvOynananSeq = null, itvJeton = 0;
+function itvSorguGoster(d, cz, yeniler) {
+  const kutu = document.getElementById("itv-sorgu");
+  const q = d.itvSorgu;
+  itvJeton++;
+  if (!q || !cz || !d.itree) { kutu.hidden = true; return; }
+  kutu.hidden = false;
+  const yeniSeq = itvOynananSeq !== d.seq;
+  itvOynananSeq = d.seq;
+  itvOynat(q, cz, d.itree, !yeniSeq, yeniler);
+}
+function itvOynat(q, cz, kok, aninda, yeniler) {
+  const jeton = ++itvJeton;
+  const kutu = document.getElementById("itv-sorgu");
+  const dugumBul = id => { let s = null; (function g(n) { if (!n || s) return; if (n.i === id) s = n; g(n.l); g(n.r); })(kok); return s; };
+  const ebeveyn = id => { let s = null; (function g(n) { if (!n || s) return; if ((n.l && n.l.i === id) || (n.r && n.r.i === id)) s = n; g(n.l); g(n.r); })(kok); return s; };
+  const altAgac = n => { const a = []; (function g(x) { if (!x) return; a.push(x); g(x.l); g(x.r); })(n); return a; };
+  const konum = id => cz.dugum.find(x => x.i === id);
+  const katman = el("g", {}, cz.kap);
+  const toplam = cz.dugum.filter(n => !yeniler.has(n.i)).length;   // sorgu anındaki düğüm sayısı
+  const bas = `<b>Çakışma sorgusu</b> Salon ${q.oda} · ${saatYaz(q.bas)}–${saatYaz(q.bit)}`;
+  let bakilan = 0;
+  const aciklama = a => {
+    const n = dugumBul(a.i), ad = n ? `#${n.i} S${n.o} ${saatYaz(n.s)}–${saatYaz(n.e)}` : "#" + a.i;
+    if (a.t === "z" && a.n === "c") return `<span class="kirmizi">${ad}: aynı salon ve saatler çakışıyor!</span>`;
+    if (a.t === "z" && a.n === "o") return `${ad}: başka salon, devam`;
+    if (a.t === "z") return `${ad}: aynı salon ama saatler çakışmıyor, devam`;
+    if (a.n === "m") return `<span class="atla">✂ #${a.i} dalı atlandı:</span> oradaki en geç bitiş ▲${saatYaz(a.m)} ≤ ${saatYaz(q.bas)}, o dalda çakışma olamaz`;
+    const e = ebeveyn(a.i);
+    return `<span class="atla">✂ #${a.i} dalı atlandı:</span> sağ daldakiler #${e ? e.i : "?"} (${saatYaz(a.u)}) ve sonrasında başlar, ${saatYaz(q.bit)} bitişten önce değil`;
+  };
+  const sonucMetni = () => q.sonuc
+    ? `<span class="kirmizi">Sonuç: çakışma var → talep YEDEK SIRASINA</span>`
+    : `<span class="yesil">Sonuç: çakışma yok → talep AKTİF, ağaca eklendi</span>`;
+  const ozet = () => `<small>ağaçtaki ${toplam} düğümden ${bakilan} tanesine bakıldı</small>`;
+  const adim = (a, i) => {
+    const p = konum(a.i);
+    if (!p) return;
+    const x = cz.px(p), y = cz.py(p), W = cz.W, H = cz.H;
+    if (a.t === "z") {
+      bakilan++;
+      const renk = a.n === "c" ? "#ff6f8e" : "#7cc4ff";
+      el("rect", {x: x - W / 2 - 4, y: y - H / 2 - 4, width: W + 8, height: H + 8, rx: 12, fill: "none",
+        stroke: renk, "stroke-width": 3, class: "yeni"}, katman);
+      el("circle", {cx: x - W / 2, cy: y - H / 2, r: 9, fill: renk}, katman);
+      yazi(katman, x - W / 2, y - H / 2 + 4, bakilan, {"text-anchor": "middle", "font-size": 11, "font-weight": 800, fill: "#16120a"});
+    } else {
+      for (const k of altAgac(p)) if (k._g && !yeniler.has(k.i)) k._g.setAttribute("opacity", ".25");
+      yazi(katman, x + W / 2 + 4, y - H / 2 + 2, "✂", {"font-size": 16, fill: "#ffcf5c", class: "yeni"});
+    }
+    kutu.innerHTML = `${bas}<div>${aciklama(a)}</div>${ozet()}`;
+  };
+  const bitir = () => {
+    kutu.innerHTML = `${bas}<div>${sonucMetni()}</div>${ozet()} <button id="itv-tekrar" title="Sorguyu baştan oynat">▶ tekrar</button>`;
+    document.getElementById("itv-tekrar").onclick = () => {
+      for (const n of cz.dugum) if (n._g) n._g.removeAttribute("opacity");
+      katman.remove(); itvOynat(q, cz, kok, false, yeniler);
+    };
+  };
+  if (aninda) { q.adimlar.forEach(adim); bitir(); return; }
+  kutu.innerHTML = `${bas}<div>Kökten başlanıyor…</div>`;
+  q.adimlar.forEach((a, i) => setTimeout(() => { if (jeton === itvJeton) adim(a, i); }, 700 + i * 1100));
+  setTimeout(() => { if (jeton === itvJeton) bitir(); }, 700 + q.adimlar.length * 1100 + 400);
+}
+
 function agacCiz(svg, kok, ust, alt, fosSet, bosMetin, W = 66) {
   svg.innerHTML = "";
   if (!kok) {
@@ -649,7 +854,9 @@ function agacCiz(svg, kok, ust, alt, fosSet, bosMetin, W = 66) {
       fill: f ? "var(--fosfor)" : "#2b2335", stroke: f ? "var(--fosfor)" : "#6a5a7c"}, g);
     yazi(g, px(d), py(d) - 2, ust(d), {"text-anchor": "middle", "font-size": 13, "font-weight": 700, fill: f ? "#16120a" : "#f1eaf7"});
     yazi(g, px(d), py(d) + 12, alt(d), {"text-anchor": "middle", "font-size": 9, fill: f ? "#2a2a0a" : "var(--muted)"});
+    d._g = g;
   }
+  return {kap, W, H, px, py, dugum};
 }
 
 let oncekiYigin = null;
@@ -661,9 +868,10 @@ function perdeCiz(d, vurgu) {
   agacCiz(document.getElementById("s-avl"), d.avl, n => "#" + n.i, n => "yükseklik " + n.h, fos, "boş");
   kart("k-avl", d.avl && agacta(d.avl, fos));
 
-  agacCiz(document.getElementById("s-itv"), d.itree, n => "#" + n.i + " S" + n.o,
+  const itvCizim = agacCiz(document.getElementById("s-itv"), d.itree, n => "#" + n.i + " S" + n.o,
     n => saatYaz(n.s) + "–" + saatYaz(n.e) + " ▲" + saatYaz(n.m), fos, "boş", 104);
-  kart("k-itv", (d.itree && agacta(d.itree, fos)) || (d.taslak && d.taslak.bas >= 0));
+  itvSorguGoster(d, itvCizim, fos);
+  kart("k-itv", (d.itree && agacta(d.itree, fos)) || (d.taslak && d.taslak.bas >= 0) || !!d.itvSorgu);
 
   /* heap: dizi -> ağaç (i'nin çocukları 2i+1 ve 2i+2) */
   const heapAgac = i => i < d.heap.length ? {i: d.heap[i], l: heapAgac(2 * i + 1), r: heapAgac(2 * i + 2)} : null;
@@ -739,6 +947,16 @@ function baglanti(durum, metin) {
   b.querySelector("span").textContent = metin;
 }
 
+/* Kaydetme gibi işlemlerde sağ üstte birkaç saniyelik küçük onay */
+let bildirimZaman = null;
+function bildir(html) {
+  const b = document.getElementById("bildirim");
+  b.innerHTML = html;
+  b.classList.add("goster");
+  clearTimeout(bildirimZaman);
+  bildirimZaman = setTimeout(() => b.classList.remove("goster"), 5000);
+}
+
 /* ---------- gui_durum.js'yi yarım saniyede bir yeniden yükle ---------- */
 function yokla() {
   const s = document.createElement("script");
@@ -759,6 +977,7 @@ function yokla() {
     sonSeq = d.seq;
     son = d;
     ciz(d);
+    if (d.bilgiTur === "kaydet") bildir(`✓ Kaydedildi<small>${esc(d.bilgi)}</small>`);
   };
   s.onerror = () => {
     s.remove();

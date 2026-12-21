@@ -1,0 +1,11 @@
+# Normal ornek: 8 rezervasyon, 1 tanesi cakisir ve yedek sirasina duser.
+# Durum sutunu yok: yuklerken program interval agaciyla cakisma kontrolu yapip AKTIF/YEDEK karar verir.
+id,room_id,user_id,start,end,priority
+1,0,101,09:00,10:30,3
+2,1,102,09:30,11:00,2
+3,2,103,10:00,11:00,4
+4,0,104,10:00,11:00,5
+5,3,105,11:00,12:30,1
+6,2,101,13:00,14:00,2
+7,0,102,14:00,15:30,3
+8,1,100,15:00,16:00,1

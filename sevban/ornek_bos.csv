@@ -1,0 +1,2 @@
+# Bos ornek: hic rezervasyon yok. Sistemi sifirdan doldurmak icin.
+id,room_id,user_id,start,end,priority

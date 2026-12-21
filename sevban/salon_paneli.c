@@ -733,6 +733,81 @@ static void ayna_itv_yaz(FILE* fp, const AynaInterval* d) {
     fputc('}', fp);
 }
 
+/*
+ * INTERVAL AGACI SORGUSU (GUI'de adim adim oynatmak icin)
+ * Yeni rezervasyon talebinde motor itree_has_conflict() ile "bu salonda bu
+ * saatlerle cakisan kayit var mi?" diye sorar; cevap AKTIF mi YEDEK mi
+ * olacagini belirler. Kisi 1'in dosyasina dokunmamak icin ayni algoritmayi
+ * (itree_has_conflict_rec, kisi1_modul.c) gercek agac uzerinde birebir tekrar
+ * yurutup hangi dugumlere bakildigini ve hangi dallarin max_end sayesinde
+ * atlandigini kaydediyoruz. Sonuc gercek fonksiyonun sonucuyla ayni degilse
+ * kayit gonderilmez (guvenlik).
+ */
+#define ITV_MAX_ADIM 64
+typedef struct { int id; char tur; char neden; int max_end; int ust_bas; } ItvAdim;   /* tur: z=ziyaret, b=budandi */
+static ItvAdim g_itv_adim[ITV_MAX_ADIM];
+static int  g_itv_adet = 0;
+static bool g_itv_var = false;
+static bool g_itv_sonuc = false;
+static int  g_itv_oda = -1, g_itv_bas = 0, g_itv_bit = 0;
+
+/* max_end ve ust_bas sorgu ANINDAKI degerlerdir (kayit eklenince agac degisebilir) */
+static void itv_adim_ekle(const AynaInterval* n, char tur, char neden, int ust_bas) {
+    if (g_itv_adet >= ITV_MAX_ADIM) return;
+    g_itv_adim[g_itv_adet].max_end = n->max_end;
+    g_itv_adim[g_itv_adet].ust_bas = ust_bas;
+    g_itv_adim[g_itv_adet].id = n->res.id;
+    g_itv_adim[g_itv_adet].tur = tur;
+    g_itv_adim[g_itv_adet].neden = neden;
+    g_itv_adet++;
+}
+
+/* itree_has_conflict_rec'in birebir aynisi + her karari kaydeder */
+static bool itv_sorgu_izle(const AynaInterval* n, int oda, int bas, int bit, int derinlik) {
+    if (n == NULL || derinlik > 64) return false;
+    if (n->max_end <= bas) {                 /* bu dugum ve alt agaci: hepsi bas'tan once biter */
+        itv_adim_ekle(n, 'b', 'm', -1);
+        return false;
+    }
+    if (n->res.room_id == oda &&
+        intervals_overlap(n->res.start_min, n->res.end_min, bas, bit)) {
+        itv_adim_ekle(n, 'z', 'c', -1);  /* CAKISMA bulundu, arama biter */
+        return true;
+    }
+    itv_adim_ekle(n, 'z', n->res.room_id == oda ? 'n' : 'o', -1);   /* n: cakismiyor, o: baska salon */
+    if (n->left != NULL) {
+        if (n->left->max_end > bas) {
+            if (itv_sorgu_izle(n->left, oda, bas, bit, derinlik + 1)) return true;
+        } else {
+            itv_adim_ekle(n->left, 'b', 'm', -1);      /* sol dalin max_end'i yetmiyor */
+        }
+    }
+    if (n->right != NULL) {
+        if (n->res.start_min < bit) {
+            if (itv_sorgu_izle(n->right, oda, bas, bit, derinlik + 1)) return true;
+        } else {
+            itv_adim_ekle(n->right, 'b', 's', n->res.start_min);     /* sag dal bit'ten sonra baslar */
+        }
+    }
+    return false;
+}
+
+void panel_gui_itv_sorgu(const BookingSystem* sys, int oda, int bas_dk, int bit_dk) {
+    const AynaInterval* kok = (const AynaInterval*)(const void*)sys->itree.root;
+    bool gercek;
+    g_itv_var = false;
+    g_itv_adet = 0;
+    if (oda < 0 || oda >= sys->room_count || !interval_is_valid(bas_dk, bit_dk)) return;
+    if (ayna_itv_say(kok, 0) != sys->itree.size) return;           /* ayna tutmuyorsa gosterme */
+    g_itv_sonuc = itv_sorgu_izle(kok, oda, bas_dk, bit_dk, 0);
+    gercek = itree_has_conflict(&sys->itree, oda, bas_dk, bit_dk);
+    if (g_itv_sonuc != gercek) { g_itv_adet = 0; return; }        /* farkli ise gonderme */
+    g_itv_oda = oda;
+    g_itv_bas = bas_dk;
+    g_itv_bit = bit_dk;
+    g_itv_var = true;
+}
+
 /* "avl", "itree", "dijkstra" alanlarini yazar */
 static void perde_arkasi_yaz(FILE* fp, const BookingSystem* sys) {
     const AynaAVL* avl_kok = (const AynaAVL*)(const void*)sys->avl_index.root;
@@ -756,6 +831,21 @@ static void perde_arkasi_yaz(FILE* fp, const BookingSystem* sys) {
         for (i = 0; i < sys->room_count; i++) fprintf(fp, "%s%d", i ? "," : "", dist[i] >= GRAPH_INF ? -1 : dist[i]);
         fprintf(fp, "],\"prev\":[");
         for (i = 0; i < sys->room_count; i++) fprintf(fp, "%s%d", i ? "," : "", prev[i]);
+        fprintf(fp, "]}");
+    } else {
+        fprintf(fp, "null");
+    }
+
+    /* son rezervasyon talebindeki interval agaci sorgusu (yalnizca o komutta) */
+    fprintf(fp, ",\n\"itvSorgu\":");
+    if (g_itv_var) {
+        int k;
+        fprintf(fp, "{\"oda\":%d,\"bas\":%d,\"bit\":%d,\"sonuc\":%s,\"adimlar\":[",
+                g_itv_oda, g_itv_bas, g_itv_bit, g_itv_sonuc ? "true" : "false");
+        for (k = 0; k < g_itv_adet; k++)
+            fprintf(fp, "%s{\"i\":%d,\"t\":\"%c\",\"n\":\"%c\",\"m\":%d,\"u\":%d}", k ? "," : "",
+                    g_itv_adim[k].id, g_itv_adim[k].tur, g_itv_adim[k].neden,
+                    g_itv_adim[k].max_end, g_itv_adim[k].ust_bas);
         fprintf(fp, "]}");
     } else {
         fprintf(fp, "null");
@@ -1005,6 +1095,216 @@ static void yigin_json(FILE* fp, const ActionStack* st) {
     fputc(']', fp);
 }
 
+/* ================================================================== */
+/* PERDE ARKASI: "Kod" dugmesi icin veri                              */
+/* ================================================================== */
+/*
+ * "Kod" dugmesi: GUI'de gosterilen kod ELLE KOPYALANMADI. Program her
+ * acilista gercek .c dosyalarini (kisi1_modul.c, kisi2_modul.c,
+ * booking_engine.c) diskten okur, asagidaki listede adi gecen
+ * fonksiyonlari satir numaralariyla birlikte bulup gui_kod.js'e yazar.
+ * Yani dosyada bir satir degisirse, bir sonraki acilista GUI de degisir.
+ */
+#define GUI_KOD_DOSYASI "gui_kod.js"
+#define KOD_SATIR_BOY   1024
+#define KOD_MAX_SATIR   4000
+
+typedef struct { const char* kart; const char* dosya; const char* fonk; } KodHedef;
+static const KodHedef KOD_HEDEF[] = {
+    { "k-avl",    "kisi1_modul.c",    "avl_insert" },
+    { "k-avl",    "kisi1_modul.c",    "avl_insert_rec" },
+    { "k-avl",    "kisi1_modul.c",    "avl_rebalance" },
+    { "k-avl",    "kisi1_modul.c",    "avl_rotate_right" },
+    { "k-avl",    "kisi1_modul.c",    "avl_rotate_left" },
+    { "k-avl",    "kisi1_modul.c",    "avl_find" },
+    { "k-avl",    "kisi1_modul.c",    "avl_delete_rec" },
+    { "k-itv",    "kisi1_modul.c",    "itree_insert_rec" },
+    { "k-itv",    "kisi1_modul.c",    "itree_has_conflict_rec" },
+    { "k-itv",    "kisi1_modul.c",    "itree_update_max_end" },
+    { "k-itv",    "kisi1_modul.c",    "itree_remove_rec" },
+    { "k-heap",   "kisi2_modul.c",    "heap_push" },
+    { "k-heap",   "kisi2_modul.c",    "heap_sift_up" },
+    { "k-heap",   "kisi2_modul.c",    "heap_pop" },
+    { "k-heap",   "kisi2_modul.c",    "heap_sift_down" },
+    { "k-heap",   "kisi2_modul.c",    "heap_remove_by_id" },
+    { "k-kuyruk", "kisi2_modul.c",    "wqueue_enqueue" },
+    { "k-kuyruk", "kisi2_modul.c",    "wqueue_pop_fitting" },
+    { "k-kuyruk", "kisi2_modul.c",    "wqueue_remove_by_id" },
+    { "k-kuyruk", "kisi2_modul.c",    "wqueue_drop_expired" },
+    { "k-yigin",  "kisi2_modul.c",    "stack_push" },
+    { "k-yigin",  "kisi2_modul.c",    "stack_pop" },
+    { "k-yigin",  "booking_engine.c", "system_undo" },
+    { "k-yigin",  "booking_engine.c", "system_redo" },
+    { "k-dij",    "kisi2_modul.c",    "graph_dijkstra" },
+    { "k-dij",    "kisi2_modul.c",    "graph_min_distance" },
+    { "k-dij",    "kisi2_modul.c",    "graph_add_edge" },
+};
+
+static bool kod_harf(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+/* Dosyayi satir satir bellege alir (satir sonundaki \r\n atilir). */
+static char** kod_dosya_oku(const char* yol, int* out_n) {
+    FILE* f = fopen(yol, "r");
+    char tampon[KOD_SATIR_BOY];
+    char** satir;
+    int n = 0;
+    *out_n = 0;
+    if (f == NULL) return NULL;
+    satir = (char**)malloc(sizeof(char*) * KOD_MAX_SATIR);
+    if (satir == NULL) { fclose(f); return NULL; }
+    while (n < KOD_MAX_SATIR && fgets(tampon, sizeof(tampon), f) != NULL) {
+        size_t uz = strlen(tampon);
+        bool tam = (uz > 0 && tampon[uz - 1] == '\n');
+        while (uz > 0 && (tampon[uz - 1] == '\n' || tampon[uz - 1] == '\r')) tampon[--uz] = '\0';
+        satir[n] = (char*)malloc(uz + 1);
+        if (satir[n] == NULL) break;
+        memcpy(satir[n], tampon, uz + 1);
+        n++;
+        if (!tam) {                      /* cok uzun satirin kalanini atla */
+            int c;
+            while ((c = fgetc(f)) != EOF && c != '\n') { }
+        }
+    }
+    fclose(f);
+    *out_n = n;
+    return satir;
+}
+
+static void kod_dosya_birak(char** satir, int n) {
+    int i;
+    if (satir == NULL) return;
+    for (i = 0; i < n; i++) free(satir[i]);
+    free(satir);
+}
+
+/*
+ * Fonksiyonun TANIMINI bulur (prototipini degil): satir basinda baslayan,
+ * icinde "ad(" gecen ve ';' gelmeden '{' acan satir. Sonra suslu parantezleri
+ * sayarak (yorum, metin ve karakter sabitlerindekileri saymadan) kapanan '}'
+ * satirini bulur. Hemen ustundeki aciklama yorumunu da ekler.
+ */
+static bool kod_fonksiyon_bul(char** s, int n, const char* ad, int* out_bas, int* out_imza, int* out_bit) {
+    size_t L = strlen(ad);
+    int i, j, k;
+    for (i = 0; i < n; i++) {
+        const char* p = s[i];
+        const char* q;
+        int acilis = -1, derinlik = 0, bit = -1;
+        bool blok_yorum = false;
+        if (p[0] == ' ' || p[0] == '\t' || p[0] == '#' || p[0] == '/' || p[0] == '*' ||
+            p[0] == '{' || p[0] == '}' || p[0] == '\0') continue;
+        for (q = strstr(p, ad); q != NULL; q = strstr(q + 1, ad))
+            if ((q == p || !kod_harf(q[-1])) && q[L] == '(') break;
+        if (q == NULL) continue;
+        /* imzadan sonra ilk gelen ';' mi '{' mi? */
+        for (j = i; j < n && j < i + 8 && acilis < 0; j++) {
+            const char* c = (j == i) ? q : s[j];
+            for (; *c; c++) {
+                if (*c == ';') { j = n; break; }
+                if (*c == '{') { acilis = j; break; }
+            }
+        }
+        if (acilis < 0) continue;            /* prototip ya da cagri: devam */
+        /* suslu parantez esleme */
+        for (j = acilis; j < n && bit < 0; j++) {
+            const char* c = s[j];
+            for (; *c && bit < 0; c++) {
+                if (blok_yorum) { if (c[0] == '*' && c[1] == '/') { blok_yorum = false; c++; } continue; }
+                if (c[0] == '/' && c[1] == '*') { blok_yorum = true; c++; continue; }
+                if (c[0] == '/' && c[1] == '/') break;
+                if (*c == '"' || *c == '\'') {
+                    char t = *c;
+                    for (c++; *c && *c != t; c++) if (*c == '\\' && c[1]) c++;
+                    if (*c == '\0') break;
+                    continue;
+                }
+                if (*c == '{') derinlik++;
+                else if (*c == '}' && --derinlik == 0) bit = j;
+            }
+        }
+        if (bit < 0) return false;
+        /* ustteki yorum blogu (en fazla 30 satir) */
+        k = i;
+        if (k > 0) {
+            const char* u = s[k - 1];
+            size_t uz = strlen(u);
+            while (uz > 0 && (u[uz - 1] == ' ' || u[uz - 1] == '\t')) uz--;
+            if (uz >= 2 && u[uz - 2] == '*' && u[uz - 1] == '/') {
+                int m;
+                for (m = k - 1; m >= 0 && m >= i - 30; m--) {
+                    if (strstr(s[m], "/*") != NULL) { k = m; break; }
+                }
+            } else {
+                while (k > 0 && i - k < 30) {
+                    const char* t = s[k - 1];
+                    while (*t == ' ' || *t == '\t') t++;
+                    if (t[0] == '/' && t[1] == '/') k--; else break;
+                }
+            }
+        }
+        *out_bas = k;
+        *out_imza = i;
+        *out_bit = bit;
+        return true;
+    }
+    return false;
+}
+
+/* Kod satirini JSON metni olarak yazar: tab -> 4 bosluk, UTF-8 aynen. */
+static void kod_satir_json(FILE* fp, const char* s) {
+    fputc('"', fp);
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { fputc('\\', fp); fputc(c, fp); }
+        else if (c == '\t') fputs("    ", fp);
+        else if (c < 0x20) fputc(' ', fp);
+        else if (c == '<') fputs("\\u003c", fp);
+        else fputc(c, fp);
+    }
+    fputc('"', fp);
+}
+
+static void panel_kod_yaz(void) {
+    size_t h, adet = sizeof(KOD_HEDEF) / sizeof(KOD_HEDEF[0]);
+    const char* son_kart = "";
+    char gecici[64];
+    FILE* fp;
+    snprintf(gecici, sizeof(gecici), "%s.tmp", GUI_KOD_DOSYASI);
+    fp = fopen(gecici, "w");
+    if (fp == NULL) return;
+    fprintf(fp, "/* salon_paneli.c, program acilirken gercek .c dosyalarindan uretti - elle duzenlemeyin */\n");
+    fprintf(fp, "window.SALON_KOD = {");
+    for (h = 0; h < adet; h++) {
+        const KodHedef* t = &KOD_HEDEF[h];
+        int n = 0, bas = 0, imza = 0, bit = 0, i;
+        char** s = kod_dosya_oku(t->dosya, &n);
+        bool yeni_kart = strcmp(son_kart, t->kart) != 0;
+        if (yeni_kart) fprintf(fp, "%s\n\"%s\":[", h ? "]," : "", t->kart);
+        else fputc(',', fp);
+        son_kart = t->kart;
+        fprintf(fp, "{\"dosya\":\"%s\",\"ad\":\"%s\"", t->dosya, t->fonk);
+        if (s == NULL) {
+            fprintf(fp, ",\"yok\":\"dosya bulunamadi\"}");
+        } else if (!kod_fonksiyon_bul(s, n, t->fonk, &bas, &imza, &bit)) {
+            fprintf(fp, ",\"yok\":\"fonksiyon bulunamadi\"}");
+        } else {
+            fprintf(fp, ",\"bas\":%d,\"imza\":%d,\"satirlar\":[", bas + 1, imza + 1);
+            for (i = bas; i <= bit; i++) {
+                if (i > bas) fputc(',', fp);
+                kod_satir_json(fp, s[i]);
+            }
+            fprintf(fp, "]}");
+        }
+        kod_dosya_birak(s, n);
+    }
+    fprintf(fp, "%s\n};\n", adet ? "]" : "");
+    fclose(fp);
+    remove(GUI_KOD_DOSYASI);
+    rename(gecici, GUI_KOD_DOSYASI);
+}
+
 void panel_gui_yaz(const BookingSystem* sys, const char* komut) {
     int n = 0, i, j, a, b, adet = 0, ilk;
     Reservation* kayit = kayitlari_al(sys, &n);
@@ -1030,6 +1330,12 @@ void panel_gui_yaz(const BookingSystem* sys, const char* komut) {
         simdi[adet].oda = w->res.room_id;
         simdi[adet].durum = 'P';
         adet++;
+    }
+
+    /* Ilk yazimda bir kez: gercek kaynak kodlari gui_kod.js'e (Kod dugmesi icin) */
+    {
+        static bool kod_yazildi = false;
+        if (!kod_yazildi) { panel_kod_yaz(); kod_yazildi = true; }
     }
 
     if (komut != g_son_komut) snprintf(g_son_komut, sizeof(g_son_komut), "%s", komut ? komut : "");
@@ -1160,6 +1466,7 @@ void panel_gui_yaz(const BookingSystem* sys, const char* komut) {
     g_secim_yeni = false;
     g_ek_vurgu_adet = 0;
     g_taslak_oda = -1;
+    g_itv_var = false;
     g_mod[0] = '\0';
     g_bilgi_tur[0] = '\0';
     g_bilgi[0] = '\0';
