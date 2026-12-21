@@ -54,23 +54,19 @@
   .zbt .gb{width:auto;padding:0 8px;font:600 11.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.2px}
   .zbt .gb.acik{background:var(--fosfor);color:#16120a;border-color:var(--fosfor)}
   .zbt .ayrac{width:6px}
-  .yapi.m-kod .zbt .zm,.yapi.m-depo .zbt .zm{display:none}
+  .yapi.m-depo .zbt .zm{display:none}
   .yapi .alt{display:none}
-  .yapi.m-kod > :not(.yb):not(.zbt):not(.alt),.yapi.m-depo > :not(.yb):not(.zbt):not(.alt){display:none}
-  .yapi.m-kod .alt,.yapi.m-depo .alt{display:flex;flex-direction:column;flex:1;min-height:0}
-  .ksec{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px}
-  .ksec button{font:12px var(--mono);border:1px solid var(--line);background:var(--panel2);color:var(--muted);
-    border-radius:6px;padding:2px 7px;cursor:pointer}
-  .ksec button.acik{color:var(--text);border-color:#8a76a0;background:#33293f}
-  .kyer{font:11px var(--mono);color:var(--dim);margin-bottom:4px}
-  .kyer b{color:var(--muted);font-weight:600}
-  .kod{flex:1;min-height:0;overflow:auto;margin:0;background:#120e17;border:1px solid var(--line);border-radius:8px;
-    font:12px/1.5 var(--mono);padding:6px 0;tab-size:4}
-  .kod div{white-space:pre;padding:0 10px 0 0}
-  .kod div.imza{background:rgba(216,255,62,.08)}
-  .kod i{display:inline-block;width:44px;padding-right:10px;text-align:right;color:#5a4e68;font-style:normal;user-select:none}
-  .kod .y{color:#7d728c;font-style:italic} .kod .a{color:#ff8fb1} .kod .t{color:#7cc4ff}
-  .kod .s{color:#ffcf5c} .kod .n{color:#c9a7ff} .kod .f{color:#5fe0a2} .kod .p{color:#b9adc8}
+  .yapi.m-depo > :not(.yb):not(.zbt):not(.alt):not(.kmenu){display:none}
+  .yapi.m-depo .alt{display:flex;flex-direction:column;flex:1;min-height:0}
+  .kmenu{position:absolute;top:32px;right:10px;z-index:5;display:flex;flex-direction:column;gap:2px;min-width:250px;
+    background:#120e17;border:1px solid #5a4c6a;border-radius:9px;padding:5px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+  .kmenu button{display:flex;justify-content:space-between;gap:14px;align-items:baseline;text-align:left;cursor:pointer;
+    background:transparent;border:0;border-radius:6px;padding:5px 8px;color:var(--text);font:12.5px var(--mono)}
+  .kmenu button:hover{background:#33293f}
+  .kmenu button b{font-weight:600;color:#5fe0a2}
+  .kmenu button span{color:var(--dim);font-size:11px}
+  .kmenu button:disabled{opacity:.5;cursor:default}
+  .kmenu .not{color:var(--dim);font:12px "Segoe UI",system-ui,sans-serif;padding:6px;max-width:260px}
   .depo{flex:1;min-height:0;overflow:auto;font:12px/1.45 var(--mono)}
   .depo .bas{color:var(--muted);margin:2px 0 6px;white-space:normal}
   .depo .bas b{color:var(--text)} .depo .bas small{color:var(--dim);font-family:"Segoe UI",system-ui,sans-serif}
@@ -646,75 +642,51 @@ for (const id of ["s-avl", "s-itv", "s-heap"]) {
 }
 
 /* ================= Kod ve Depo görünümleri =================
-   Kod  : gui_kod.js -> C programı açılırken GERÇEK .c dosyalarından okuyup yazar.
+   Kod  : gerçek .c dosyasını editörde açar; satır numaraları gui_kod.js'ten
+          (C programı açılırken GERÇEK .c dosyalarından okuyup yazar).
    Depo : gui_durum.js içindeki "bellek" -> yapıların bellekteki gerçek hali
           (adresler, işaretçiler, diziler), çalışan programdan okunur. */
-const kartMod = {};            // kart id -> "kod" | "depo" | yok (görsel)
-const kodSecim = {};           // kart id -> seçili fonksiyon sırası
+const kartMod = {};            // kart id -> "depo" | yok (görsel)
 let kodYuklendi = false;
 function kodYukle() {
   if (kodYuklendi) return;
   const s = document.createElement("script");
   s.src = "gui_kod.js?t=" + Date.now();
-  s.onload = () => { s.remove(); if (window.SALON_KOD) { kodYuklendi = true; for (const id in kartMod) if (kartMod[id] === "kod") kodCiz(id); } };
+  s.onload = () => { s.remove(); if (window.SALON_KOD) kodYuklendi = true; };
   s.onerror = () => s.remove();
   document.head.appendChild(s);
 }
-const C_ANAHTAR = new Set("if else for while do return break continue switch case default goto sizeof typedef struct union enum static const extern inline".split(" "));
-const C_TIP = new Set("int char bool void long short unsigned signed float double size_t true false NULL Reservation MinHeap WaitQueue WaitNode ActionStack HistoryAction RoomGraph AVLNode AVLTree IntervalNode IntervalTree BookingSystem ActionType".split(" "));
-/* Basit C renklendirme: yorum, metin, anahtar kelime, tip, sayı, fonksiyon adı */
-function cRenk(satirlar) {
-  let blok = false;
-  return satirlar.map(sat => {
-    let o = "", i = 0;
-    while (i < sat.length) {
-      if (blok) {
-        const k = sat.indexOf("*/", i);
-        const son = k < 0 ? sat.length : k + 2;
-        o += `<span class="y">${esc(sat.slice(i, son))}</span>`; i = son; if (k >= 0) blok = false; continue;
-      }
-      const r = sat.slice(i);
-      let m;
-      if (r.startsWith("/*")) { blok = true; continue; }
-      if (r.startsWith("//")) { o += `<span class="y">${esc(r)}</span>`; break; }
-      if ((m = r.match(/^("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)/))) { o += `<span class="s">${esc(m[0])}</span>`; i += m[0].length; continue; }
-      if ((m = r.match(/^\d[\w.]*/))) { o += `<span class="n">${esc(m[0])}</span>`; i += m[0].length; continue; }
-      if ((m = r.match(/^[A-Za-z_]\w*/))) {
-        const w = m[0], sonra = r.slice(w.length).trimStart()[0];
-        o += C_ANAHTAR.has(w) ? `<span class="a">${w}</span>` : C_TIP.has(w) ? `<span class="t">${w}</span>` :
-             sonra === "(" ? `<span class="f">${w}</span>` : (/^[A-Z][A-Z0-9_]+$/.test(w) ? `<span class="n">${w}</span>` : w);
-        i += w.length; continue;
-      }
-      if (r[0] === "#") { o += `<span class="a">${esc(r)}</span>`; break; }
-      o += esc(r[0]); i++;
-    }
-    return o;
-  });
+/* Kod: gerçek .c dosyasını Antigravity IDE'de, fonksiyonun tanımlandığı satırda açar.
+   Satır numarası gui_kod.js'ten gelir (program açılırken dosyadan okur, elle yazılmadı). */
+const EDITOR = "antigravity-ide";
+function klasorYolu() {                     // file:///C:/.../sevban/salon_gui.html -> /C:/.../sevban/
+  return location.pathname.replace(/[^/]*$/, "");
 }
-function altKutu(id) {
-  const k = document.getElementById(id);
-  let a = k.querySelector(":scope > .alt");
-  if (!a) { a = document.createElement("div"); a.className = "alt"; k.appendChild(a); }
-  return a;
+function dosyaAc(dosya, satir) {
+  location.href = `${EDITOR}://file${klasorYolu()}${dosya}:${satir || 1}:1`;
 }
-function kodCiz(id) {
-  const a = altKutu(id);
+function kodMenu(id, dugme) {
+  const acikti = dugme.closest(".yapi").querySelector(".kmenu");
+  document.querySelectorAll(".kmenu").forEach(m => m.remove());
+  if (acikti) return;                       // ikinci tık menüyü kapatır
   const liste = window.SALON_KOD && window.SALON_KOD[id];
+  const m = document.createElement("div");
+  m.className = "kmenu";
   if (!liste) {
-    a.innerHTML = `<div class="not">Kod henüz okunmadı. Program .c dosyalarının yanında (sevban klasöründe) çalışmalı.</div>`;
-    kodYukle(); return;
+    m.innerHTML = `<div class="not">Satır bilgisi henüz okunmadı. Program .c dosyalarının yanında çalışmalı.</div>`;
+    kodYukle();
+  } else {
+    m.innerHTML = liste.map((f, i) => `<button data-i="${i}" ${f.yok ? "disabled" : ""}><b>${f.ad}</b><span>${f.dosya}${f.yok ? " · bulunamadı" : " : " + f.imza}</span></button>`).join("");
+    m.querySelectorAll("button").forEach(b => b.onclick = e => {
+      e.stopPropagation(); const f = liste[+b.dataset.i]; dosyaAc(f.dosya, f.imza); m.remove();
+    });
   }
-  const sec = Math.min(kodSecim[id] || 0, liste.length - 1), f = liste[sec];
-  let h = `<div class="ksec">` + liste.map((x, i) => `<button data-i="${i}" class="${i === sec ? "acik" : ""}">${x.ad}</button>`).join("") + `</div>`;
-  if (f.yok) h += `<div class="not">${f.dosya}: ${f.ad} — ${f.yok}</div>`;
-  else {
-    const son = f.bas + f.satirlar.length - 1;
-    h += `<div class="kyer"><b>${f.dosya}</b> · satır ${f.bas}–${son}</div><pre class="kod">` +
-      cRenk(f.satirlar).map((s, i) => `<div class="${f.bas + i === f.imza ? "imza" : ""}"><i>${f.bas + i}</i>${s}</div>`).join("") + `</pre>`;
-  }
-  a.innerHTML = h;
-  a.querySelectorAll(".ksec button").forEach(b => b.onclick = () => { kodSecim[id] = +b.dataset.i; kodCiz(id); });
+  dugme.closest(".yapi").appendChild(m);
 }
+document.addEventListener("click", e => {
+  if (!e.target.closest(".kmenu") && !e.target.closest('.gb[data-m="kod"]')) document.querySelectorAll(".kmenu").forEach(m => m.remove());
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".kmenu").forEach(m => m.remove()); });
 
 const adr = x => x ? "0x…" + x.slice(-5) : "NULL";
 const ptd = x => x ? `<td data-p="${x}" title="0x${x}">${adr(x)}</td>` : `<td class="nul">NULL</td>`;
@@ -781,11 +753,9 @@ function depoCiz(id) {
 function modSec(id, mod) {
   const k = document.getElementById(id);
   kartMod[id] = kartMod[id] === mod ? null : mod;
-  k.classList.toggle("m-kod", kartMod[id] === "kod");
   k.classList.toggle("m-depo", kartMod[id] === "depo");
   k.querySelectorAll(".zbt .gb").forEach(b => b.classList.toggle("acik", b.dataset.m === kartMod[id]));
-  if (kartMod[id] === "kod") kodCiz(id);
-  else if (kartMod[id] === "depo") depoCiz(id);
+  if (kartMod[id] === "depo") depoCiz(id);
   else if (son) ciz(son);
 }
 for (const k of document.querySelectorAll(".perde-arkasi .yapi")) {
@@ -794,9 +764,9 @@ for (const k of document.querySelectorAll(".perde-arkasi .yapi")) {
   else z.querySelectorAll("button").forEach(b => b.classList.add("zm"));
   const kb = document.createElement("button"), db = document.createElement("button"), ar = document.createElement("span");
   kb.className = db.className = "gb"; ar.className = "ayrac zm";
-  kb.textContent = "Kod"; kb.title = "Kodda göster: bu yapının gerçek C fonksiyonları"; kb.dataset.m = "kod";
+  kb.textContent = "Kod"; kb.title = "Kodda göster: gerçek .c dosyasını Antigravity IDE'de fonksiyonun satırında açar"; kb.dataset.m = "kod";
   db.textContent = "Depo"; db.title = "Gerçek depoyu göster: bellekteki adresler, işaretçiler, diziler"; db.dataset.m = "depo";
-  kb.onclick = () => modSec(k.id, "kod"); db.onclick = () => modSec(k.id, "depo");
+  kb.onclick = () => kodMenu(k.id, kb); db.onclick = () => modSec(k.id, "depo");
   z.prepend(kb, db, ar);
 }
 kodYukle();

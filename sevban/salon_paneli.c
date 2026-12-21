@@ -1009,11 +1009,12 @@ static void yigin_json(FILE* fp, const ActionStack* st) {
 /* PERDE ARKASI: "Kod" ve "Depo" dugmeleri icin veri                   */
 /* ================================================================== */
 /*
- * "Kod" dugmesi: GUI'de gosterilen kod ELLE KOPYALANMADI. Program her
- * acilista gercek .c dosyalarini (kisi1_modul.c, kisi2_modul.c,
- * booking_engine.c) diskten okur, asagidaki listede adi gecen
- * fonksiyonlari satir numaralariyla birlikte bulup gui_kod.js'e yazar.
- * Yani dosyada bir satir degisirse, bir sonraki acilista GUI de degisir.
+ * "Kod" dugmesi gercek .c dosyasini Antigravity IDE'de, fonksiyonun
+ * tanimlandigi satirda acar. Satir numaralari ELLE YAZILMADI: program her
+ * acilista kisi1_modul.c, kisi2_modul.c ve booking_engine.c dosyalarini
+ * diskten okur, asagidaki listede adi gecen fonksiyonlarin hangi satirda
+ * basladigini/bittigini bulup gui_kod.js'e yazar. Dosyaya satir eklenirse
+ * bir sonraki acilista dugme yine dogru satira gider.
  */
 #define GUI_KOD_DOSYASI "gui_kod.js"
 #define KOD_SATIR_BOY   1024
@@ -1162,20 +1163,6 @@ static bool kod_fonksiyon_bul(char** s, int n, const char* ad, int* out_bas, int
     return false;
 }
 
-/* Kod satirini JSON metni olarak yazar: tab -> 4 bosluk, UTF-8 aynen. */
-static void kod_satir_json(FILE* fp, const char* s) {
-    fputc('"', fp);
-    for (; *s; s++) {
-        unsigned char c = (unsigned char)*s;
-        if (c == '"' || c == '\\') { fputc('\\', fp); fputc(c, fp); }
-        else if (c == '\t') fputs("    ", fp);
-        else if (c < 0x20) fputc(' ', fp);
-        else if (c == '<') fputs("\\u003c", fp);
-        else fputc(c, fp);
-    }
-    fputc('"', fp);
-}
-
 static void panel_kod_yaz(void) {
     size_t h, adet = sizeof(KOD_HEDEF) / sizeof(KOD_HEDEF[0]);
     const char* son_kart = "";
@@ -1184,11 +1171,11 @@ static void panel_kod_yaz(void) {
     snprintf(gecici, sizeof(gecici), "%s.tmp", GUI_KOD_DOSYASI);
     fp = fopen(gecici, "w");
     if (fp == NULL) return;
-    fprintf(fp, "/* salon_paneli.c, program acilirken gercek .c dosyalarindan uretti - elle duzenlemeyin */\n");
+    fprintf(fp, "/* salon_paneli.c, program acilirken gercek .c dosyalarindan uretti: fonksiyonlarin satir numaralari */\n");
     fprintf(fp, "window.SALON_KOD = {");
     for (h = 0; h < adet; h++) {
         const KodHedef* t = &KOD_HEDEF[h];
-        int n = 0, bas = 0, imza = 0, bit = 0, i;
+        int n = 0, bas = 0, imza = 0, bit = 0;
         char** s = kod_dosya_oku(t->dosya, &n);
         bool yeni_kart = strcmp(son_kart, t->kart) != 0;
         if (yeni_kart) fprintf(fp, "%s\n\"%s\":[", h ? "]," : "", t->kart);
@@ -1200,12 +1187,7 @@ static void panel_kod_yaz(void) {
         } else if (!kod_fonksiyon_bul(s, n, t->fonk, &bas, &imza, &bit)) {
             fprintf(fp, ",\"yok\":\"fonksiyon bulunamadi\"}");
         } else {
-            fprintf(fp, ",\"bas\":%d,\"imza\":%d,\"satirlar\":[", bas + 1, imza + 1);
-            for (i = bas; i <= bit; i++) {
-                if (i > bas) fputc(',', fp);
-                kod_satir_json(fp, s[i]);
-            }
-            fprintf(fp, "]}");
+            fprintf(fp, ",\"bas\":%d,\"imza\":%d,\"bit\":%d}", bas + 1, imza + 1, bit + 1);
         }
         kod_dosya_birak(s, n);
     }
