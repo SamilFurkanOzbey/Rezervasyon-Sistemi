@@ -114,6 +114,10 @@
   .saat{font:700 34px/1 var(--mono);letter-spacing:1px;border-radius:6px;padding:0 4px}
   @keyframes saatParla{0%{background:var(--fosfor);color:#16120a}100%{background:transparent;color:var(--text)}}
   .saat.degisti{animation:saatParla 1.6s ease-out}
+  .bildirim{margin-left:auto;align-self:center;font-size:12.5px;color:var(--bos);border:1px solid rgba(95,224,162,.45);
+    background:rgba(95,224,162,.08);border-radius:999px;padding:4px 12px;opacity:0;transition:opacity .4s}
+  .bildirim.goster{opacity:1}
+  .bildirim small{color:var(--muted);margin-left:6px}
   .baglanti{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);
     padding:6px 10px;border:1px solid var(--line);border-radius:999px}
   .baglanti i{width:9px;height:9px;border-radius:50%;background:var(--dim)}
@@ -149,6 +153,7 @@
 <nav class="sekmeler">
   <button class="sekme secili" data-sekme="bina">Bina</button>
   <button class="sekme" data-sekme="perde">Perde arkası <small>veri yapıları</small></button>
+  <div class="bildirim" id="bildirim"></div>
 </nav>
 <div class="uygulama" id="sekme-bina">
   <section class="kart harita">
@@ -942,6 +947,16 @@ function baglanti(durum, metin) {
   b.querySelector("span").textContent = metin;
 }
 
+/* Kaydetme gibi işlemlerde sağ üstte birkaç saniyelik küçük onay */
+let bildirimZaman = null;
+function bildir(html) {
+  const b = document.getElementById("bildirim");
+  b.innerHTML = html;
+  b.classList.add("goster");
+  clearTimeout(bildirimZaman);
+  bildirimZaman = setTimeout(() => b.classList.remove("goster"), 5000);
+}
+
 /* ---------- gui_durum.js'yi yarım saniyede bir yeniden yükle ---------- */
 function yokla() {
   const s = document.createElement("script");
@@ -962,6 +977,7 @@ function yokla() {
     sonSeq = d.seq;
     son = d;
     ciz(d);
+    if (d.bilgiTur === "kaydet") bildir(`✓ Kaydedildi<small>${esc(d.bilgi)}</small>`);
   };
   s.onerror = () => {
     s.remove();
