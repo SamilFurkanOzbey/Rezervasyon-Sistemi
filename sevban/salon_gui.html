@@ -73,6 +73,16 @@
   .kod i{display:inline-block;width:44px;padding-right:10px;text-align:right;color:#5a4e68;font-style:normal;user-select:none}
   .kod .y{color:#7d728c;font-style:italic} .kod .a{color:#ff8fb1} .kod .t{color:#7cc4ff}
   .kod .s{color:#ffcf5c} .kod .n{color:#c9a7ff} .kod .f{color:#5fe0a2} .kod .p{color:#b9adc8}
+  .itv-sorgu{font-size:12px;color:var(--muted);background:#120e17;border:1px solid var(--line);border-radius:8px;
+    padding:5px 9px;margin-bottom:4px;line-height:1.45}
+  .itv-sorgu b{color:var(--text);margin-right:6px}
+  .itv-sorgu div{color:var(--text)}
+  .itv-sorgu small{color:var(--dim)}
+  .itv-sorgu .kirmizi{color:var(--dolu);font-weight:600} .itv-sorgu .yesil{color:var(--bos);font-weight:600}
+  .itv-sorgu .atla{color:var(--bekle)}
+  .itv-sorgu button{margin-left:8px;font:11px "Segoe UI",system-ui,sans-serif;background:var(--panel2);color:var(--muted);
+    border:1px solid var(--line);border-radius:6px;padding:1px 7px;cursor:pointer}
+  .itv-sorgu button:hover{color:var(--fosfor);border-color:var(--fosfor)}
   .dizi{display:flex;gap:4px;flex-wrap:wrap;font:12px var(--mono);margin-top:6px}
   .dizi div{border:1px solid var(--line);border-radius:5px;padding:2px 6px;background:var(--panel2)}
   .dizi div i{display:block;font-style:normal;color:var(--dim);font-size:10px}
@@ -165,6 +175,7 @@
   </section>
   <section class="kart yapi" id="k-itv">
     <div class="yb"><h2>Interval ağacı</h2><span>aktif kayıtlar, başlangıç saatine göre · ▲ = alt ağaçtaki en geç bitiş</span></div>
+    <div class="itv-sorgu" id="itv-sorgu" hidden></div>
     <svg id="s-itv"></svg>
   </section>
   <section class="kart yapi" id="k-heap">
@@ -727,6 +738,76 @@ for (const k of document.querySelectorAll(".perde-arkasi .yapi")) {
 }
 kodYukle();
 
+/* ============ Interval ağacı sorgusu: adım adım ============
+   Yeni rezervasyon talebinde C programı "bu salonda bu saatlerle çakışan kayıt
+   var mı?" sorusunu interval ağacına sorar (itree_has_conflict). Hangi düğümlere
+   bakıldığı ve hangi dalların max_end sayesinde hiç gezilmeden atlandığı C'den
+   (gui_durum.js "itvSorgu") gelir; burada sadece sırayla oynatılır. */
+let itvOynananSeq = null, itvJeton = 0;
+function itvSorguGoster(d, cz, yeniler) {
+  const kutu = document.getElementById("itv-sorgu");
+  const q = d.itvSorgu;
+  itvJeton++;
+  if (!q || !cz || !d.itree) { kutu.hidden = true; return; }
+  kutu.hidden = false;
+  const yeniSeq = itvOynananSeq !== d.seq;
+  itvOynananSeq = d.seq;
+  itvOynat(q, cz, d.itree, !yeniSeq, yeniler);
+}
+function itvOynat(q, cz, kok, aninda, yeniler) {
+  const jeton = ++itvJeton;
+  const kutu = document.getElementById("itv-sorgu");
+  const dugumBul = id => { let s = null; (function g(n) { if (!n || s) return; if (n.i === id) s = n; g(n.l); g(n.r); })(kok); return s; };
+  const ebeveyn = id => { let s = null; (function g(n) { if (!n || s) return; if ((n.l && n.l.i === id) || (n.r && n.r.i === id)) s = n; g(n.l); g(n.r); })(kok); return s; };
+  const altAgac = n => { const a = []; (function g(x) { if (!x) return; a.push(x); g(x.l); g(x.r); })(n); return a; };
+  const konum = id => cz.dugum.find(x => x.i === id);
+  const katman = el("g", {}, cz.kap);
+  const toplam = cz.dugum.filter(n => !yeniler.has(n.i)).length;   // sorgu anındaki düğüm sayısı
+  const bas = `<b>Çakışma sorgusu</b> Salon ${q.oda} · ${saatYaz(q.bas)}–${saatYaz(q.bit)}`;
+  let bakilan = 0;
+  const aciklama = a => {
+    const n = dugumBul(a.i), ad = n ? `#${n.i} S${n.o} ${saatYaz(n.s)}–${saatYaz(n.e)}` : "#" + a.i;
+    if (a.t === "z" && a.n === "c") return `<span class="kirmizi">${ad}: aynı salon ve saatler çakışıyor!</span>`;
+    if (a.t === "z" && a.n === "o") return `${ad}: başka salon, devam`;
+    if (a.t === "z") return `${ad}: aynı salon ama saatler çakışmıyor, devam`;
+    if (a.n === "m") return `<span class="atla">✂ #${a.i} dalı atlandı:</span> oradaki en geç bitiş ▲${saatYaz(a.m)} ≤ ${saatYaz(q.bas)}, o dalda çakışma olamaz`;
+    const e = ebeveyn(a.i);
+    return `<span class="atla">✂ #${a.i} dalı atlandı:</span> sağ daldakiler #${e ? e.i : "?"} (${saatYaz(a.u)}) ve sonrasında başlar, ${saatYaz(q.bit)} bitişten önce değil`;
+  };
+  const sonucMetni = () => q.sonuc
+    ? `<span class="kirmizi">Sonuç: çakışma var → talep YEDEK SIRASINA</span>`
+    : `<span class="yesil">Sonuç: çakışma yok → talep AKTİF, ağaca eklendi</span>`;
+  const ozet = () => `<small>ağaçtaki ${toplam} düğümden ${bakilan} tanesine bakıldı</small>`;
+  const adim = (a, i) => {
+    const p = konum(a.i);
+    if (!p) return;
+    const x = cz.px(p), y = cz.py(p), W = cz.W, H = cz.H;
+    if (a.t === "z") {
+      bakilan++;
+      const renk = a.n === "c" ? "#ff6f8e" : "#7cc4ff";
+      el("rect", {x: x - W / 2 - 4, y: y - H / 2 - 4, width: W + 8, height: H + 8, rx: 12, fill: "none",
+        stroke: renk, "stroke-width": 3, class: "yeni"}, katman);
+      el("circle", {cx: x - W / 2, cy: y - H / 2, r: 9, fill: renk}, katman);
+      yazi(katman, x - W / 2, y - H / 2 + 4, bakilan, {"text-anchor": "middle", "font-size": 11, "font-weight": 800, fill: "#16120a"});
+    } else {
+      for (const k of altAgac(p)) if (k._g && !yeniler.has(k.i)) k._g.setAttribute("opacity", ".25");
+      yazi(katman, x + W / 2 + 4, y - H / 2 + 2, "✂", {"font-size": 16, fill: "#ffcf5c", class: "yeni"});
+    }
+    kutu.innerHTML = `${bas}<div>${aciklama(a)}</div>${ozet()}`;
+  };
+  const bitir = () => {
+    kutu.innerHTML = `${bas}<div>${sonucMetni()}</div>${ozet()} <button id="itv-tekrar" title="Sorguyu baştan oynat">▶ tekrar</button>`;
+    document.getElementById("itv-tekrar").onclick = () => {
+      for (const n of cz.dugum) if (n._g) n._g.removeAttribute("opacity");
+      katman.remove(); itvOynat(q, cz, kok, false, yeniler);
+    };
+  };
+  if (aninda) { q.adimlar.forEach(adim); bitir(); return; }
+  kutu.innerHTML = `${bas}<div>Kökten başlanıyor…</div>`;
+  q.adimlar.forEach((a, i) => setTimeout(() => { if (jeton === itvJeton) adim(a, i); }, 700 + i * 1100));
+  setTimeout(() => { if (jeton === itvJeton) bitir(); }, 700 + q.adimlar.length * 1100 + 400);
+}
+
 function agacCiz(svg, kok, ust, alt, fosSet, bosMetin, W = 66) {
   svg.innerHTML = "";
   if (!kok) {
@@ -768,7 +849,9 @@ function agacCiz(svg, kok, ust, alt, fosSet, bosMetin, W = 66) {
       fill: f ? "var(--fosfor)" : "#2b2335", stroke: f ? "var(--fosfor)" : "#6a5a7c"}, g);
     yazi(g, px(d), py(d) - 2, ust(d), {"text-anchor": "middle", "font-size": 13, "font-weight": 700, fill: f ? "#16120a" : "#f1eaf7"});
     yazi(g, px(d), py(d) + 12, alt(d), {"text-anchor": "middle", "font-size": 9, fill: f ? "#2a2a0a" : "var(--muted)"});
+    d._g = g;
   }
+  return {kap, W, H, px, py, dugum};
 }
 
 let oncekiYigin = null;
@@ -780,9 +863,10 @@ function perdeCiz(d, vurgu) {
   agacCiz(document.getElementById("s-avl"), d.avl, n => "#" + n.i, n => "yükseklik " + n.h, fos, "boş");
   kart("k-avl", d.avl && agacta(d.avl, fos));
 
-  agacCiz(document.getElementById("s-itv"), d.itree, n => "#" + n.i + " S" + n.o,
+  const itvCizim = agacCiz(document.getElementById("s-itv"), d.itree, n => "#" + n.i + " S" + n.o,
     n => saatYaz(n.s) + "–" + saatYaz(n.e) + " ▲" + saatYaz(n.m), fos, "boş", 104);
-  kart("k-itv", (d.itree && agacta(d.itree, fos)) || (d.taslak && d.taslak.bas >= 0));
+  itvSorguGoster(d, itvCizim, fos);
+  kart("k-itv", (d.itree && agacta(d.itree, fos)) || (d.taslak && d.taslak.bas >= 0) || !!d.itvSorgu);
 
   /* heap: dizi -> ağaç (i'nin çocukları 2i+1 ve 2i+2) */
   const heapAgac = i => i < d.heap.length ? {i: d.heap[i], l: heapAgac(2 * i + 1), r: heapAgac(2 * i + 2)} : null;

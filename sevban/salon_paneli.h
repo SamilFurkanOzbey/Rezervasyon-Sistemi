@@ -66,6 +66,9 @@ void panel_gui_vurgu_kayit(int res_id);
  * (bas/bit = -1) salon hafifce isaretlenir; saat araligini da girince cizelgede
  * taslak cubuk cizilir. Cakisma kontrolu interval tree ile C tarafinda yapilir. */
 void panel_gui_taslak(const BookingSystem* sys, int oda, int bas_dk, int bit_dk);
+/* Rezervasyon talebinden hemen ONCE cagrilir: interval agacindaki cakisma
+ * sorgusunun adimlarini (bakilan/atlanan dugumler) GUI icin kaydeder. */
+void panel_gui_itv_sorgu(const BookingSystem* sys, int oda, int bas_dk, int bit_dk);
 
 /* Komut sirasindaki ara adimlari GUI'de gostermek icin:
  *  panel_gui_mod     : "liste-all" / "liste-active" / "liste-waitlist" / "iptal-sec"

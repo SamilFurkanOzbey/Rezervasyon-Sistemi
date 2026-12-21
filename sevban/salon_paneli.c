@@ -733,6 +733,81 @@ static void ayna_itv_yaz(FILE* fp, const AynaInterval* d) {
     fputc('}', fp);
 }
 
+/*
+ * INTERVAL AGACI SORGUSU (GUI'de adim adim oynatmak icin)
+ * Yeni rezervasyon talebinde motor itree_has_conflict() ile "bu salonda bu
+ * saatlerle cakisan kayit var mi?" diye sorar; cevap AKTIF mi YEDEK mi
+ * olacagini belirler. Kisi 1'in dosyasina dokunmamak icin ayni algoritmayi
+ * (itree_has_conflict_rec, kisi1_modul.c) gercek agac uzerinde birebir tekrar
+ * yurutup hangi dugumlere bakildigini ve hangi dallarin max_end sayesinde
+ * atlandigini kaydediyoruz. Sonuc gercek fonksiyonun sonucuyla ayni degilse
+ * kayit gonderilmez (guvenlik).
+ */
+#define ITV_MAX_ADIM 64
+typedef struct { int id; char tur; char neden; int max_end; int ust_bas; } ItvAdim;   /* tur: z=ziyaret, b=budandi */
+static ItvAdim g_itv_adim[ITV_MAX_ADIM];
+static int  g_itv_adet = 0;
+static bool g_itv_var = false;
+static bool g_itv_sonuc = false;
+static int  g_itv_oda = -1, g_itv_bas = 0, g_itv_bit = 0;
+
+/* max_end ve ust_bas sorgu ANINDAKI degerlerdir (kayit eklenince agac degisebilir) */
+static void itv_adim_ekle(const AynaInterval* n, char tur, char neden, int ust_bas) {
+    if (g_itv_adet >= ITV_MAX_ADIM) return;
+    g_itv_adim[g_itv_adet].max_end = n->max_end;
+    g_itv_adim[g_itv_adet].ust_bas = ust_bas;
+    g_itv_adim[g_itv_adet].id = n->res.id;
+    g_itv_adim[g_itv_adet].tur = tur;
+    g_itv_adim[g_itv_adet].neden = neden;
+    g_itv_adet++;
+}
+
+/* itree_has_conflict_rec'in birebir aynisi + her karari kaydeder */
+static bool itv_sorgu_izle(const AynaInterval* n, int oda, int bas, int bit, int derinlik) {
+    if (n == NULL || derinlik > 64) return false;
+    if (n->max_end <= bas) {                 /* bu dugum ve alt agaci: hepsi bas'tan once biter */
+        itv_adim_ekle(n, 'b', 'm', -1);
+        return false;
+    }
+    if (n->res.room_id == oda &&
+        intervals_overlap(n->res.start_min, n->res.end_min, bas, bit)) {
+        itv_adim_ekle(n, 'z', 'c', -1);  /* CAKISMA bulundu, arama biter */
+        return true;
+    }
+    itv_adim_ekle(n, 'z', n->res.room_id == oda ? 'n' : 'o', -1);   /* n: cakismiyor, o: baska salon */
+    if (n->left != NULL) {
+        if (n->left->max_end > bas) {
+            if (itv_sorgu_izle(n->left, oda, bas, bit, derinlik + 1)) return true;
+        } else {
+            itv_adim_ekle(n->left, 'b', 'm', -1);      /* sol dalin max_end'i yetmiyor */
+        }
+    }
+    if (n->right != NULL) {
+        if (n->res.start_min < bit) {
+            if (itv_sorgu_izle(n->right, oda, bas, bit, derinlik + 1)) return true;
+        } else {
+            itv_adim_ekle(n->right, 'b', 's', n->res.start_min);     /* sag dal bit'ten sonra baslar */
+        }
+    }
+    return false;
+}
+
+void panel_gui_itv_sorgu(const BookingSystem* sys, int oda, int bas_dk, int bit_dk) {
+    const AynaInterval* kok = (const AynaInterval*)(const void*)sys->itree.root;
+    bool gercek;
+    g_itv_var = false;
+    g_itv_adet = 0;
+    if (oda < 0 || oda >= sys->room_count || !interval_is_valid(bas_dk, bit_dk)) return;
+    if (ayna_itv_say(kok, 0) != sys->itree.size) return;           /* ayna tutmuyorsa gosterme */
+    g_itv_sonuc = itv_sorgu_izle(kok, oda, bas_dk, bit_dk, 0);
+    gercek = itree_has_conflict(&sys->itree, oda, bas_dk, bit_dk);
+    if (g_itv_sonuc != gercek) { g_itv_adet = 0; return; }        /* farkli ise gonderme */
+    g_itv_oda = oda;
+    g_itv_bas = bas_dk;
+    g_itv_bit = bit_dk;
+    g_itv_var = true;
+}
+
 /* "avl", "itree", "dijkstra" alanlarini yazar */
 static void perde_arkasi_yaz(FILE* fp, const BookingSystem* sys) {
     const AynaAVL* avl_kok = (const AynaAVL*)(const void*)sys->avl_index.root;
@@ -756,6 +831,21 @@ static void perde_arkasi_yaz(FILE* fp, const BookingSystem* sys) {
         for (i = 0; i < sys->room_count; i++) fprintf(fp, "%s%d", i ? "," : "", dist[i] >= GRAPH_INF ? -1 : dist[i]);
         fprintf(fp, "],\"prev\":[");
         for (i = 0; i < sys->room_count; i++) fprintf(fp, "%s%d", i ? "," : "", prev[i]);
+        fprintf(fp, "]}");
+    } else {
+        fprintf(fp, "null");
+    }
+
+    /* son rezervasyon talebindeki interval agaci sorgusu (yalnizca o komutta) */
+    fprintf(fp, ",\n\"itvSorgu\":");
+    if (g_itv_var) {
+        int k;
+        fprintf(fp, "{\"oda\":%d,\"bas\":%d,\"bit\":%d,\"sonuc\":%s,\"adimlar\":[",
+                g_itv_oda, g_itv_bas, g_itv_bit, g_itv_sonuc ? "true" : "false");
+        for (k = 0; k < g_itv_adet; k++)
+            fprintf(fp, "%s{\"i\":%d,\"t\":\"%c\",\"n\":\"%c\",\"m\":%d,\"u\":%d}", k ? "," : "",
+                    g_itv_adim[k].id, g_itv_adim[k].tur, g_itv_adim[k].neden,
+                    g_itv_adim[k].max_end, g_itv_adim[k].ust_bas);
         fprintf(fp, "]}");
     } else {
         fprintf(fp, "null");
@@ -1376,6 +1466,7 @@ void panel_gui_yaz(const BookingSystem* sys, const char* komut) {
     g_secim_yeni = false;
     g_ek_vurgu_adet = 0;
     g_taslak_oda = -1;
+    g_itv_var = false;
     g_mod[0] = '\0';
     g_bilgi_tur[0] = '\0';
     g_bilgi[0] = '\0';

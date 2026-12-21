@@ -264,7 +264,9 @@ static void rezervasyon_uygula(BookingSystem* sys, int oda, int kul,
     int yeni_id = -1, oneri_sayisi = 0;
     TimeSuggestion oneriler[MAX_ONERI];
     char bas_s[6], bit_s[6];
-    BookingOutcome sonuc = system_request_booking(
+    BookingOutcome sonuc;
+    panel_gui_itv_sorgu(sys, oda, bas_dk, bit_dk);   /* [GUI] interval agaci sorgusunu kaydet */
+    sonuc = system_request_booking(
         sys, oda, kul, bas_dk, bit_dk, oncelik,
         &yeni_id, oneriler, MAX_ONERI, &oneri_sayisi);
 
