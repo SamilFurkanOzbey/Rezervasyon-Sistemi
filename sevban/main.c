@@ -19,6 +19,9 @@
 #include "salon_paneli.h"   /* [GUI] gorsel salon paneli + GUI koprusu (Kisi 2) */
 
 /* [GUI] Hata mesajini hem cmd'ye yazar hem de GUI penceresinde kirmizi gosterir */
+/* [GUI] Gunun (ve GUI'deki gunluk cizelgenin) baslangic saati: 08:00 */
+#define GUN_BASLANGIC_DK (8 * 60)
+
 #define HATA_YAZ(...) do {                                   \
         char hata_metni_[260];                               \
         snprintf(hata_metni_, sizeof(hata_metni_), __VA_ARGS__); \
@@ -631,6 +634,7 @@ static void menu_dosya_islemleri(BookingSystem* sys) {
         }
         system_destroy(sys);
         system_init(sys, oda_sayisi);
+        system_advance_time(sys, GUN_BASLANGIC_DK, NULL);   /* [GUI] gun 08:00'de baslar */
         printf("[+] Sistem %d salon ile sifirlandi.\n", oda_sayisi);
     }
 }
@@ -912,6 +916,8 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "Sistem baslatilamadi!\n");
         return 1;
     }
+    /* [GUI] Simulasyon saati 00:00 yerine gunluk cizelgenin basi olan 08:00'de baslar */
+    system_advance_time(&sys, GUN_BASLANGIC_DK, NULL);
 
     printf("Salon Rezervasyon Sistemi baslatildi.\n");
     panel_kullanicilari_yukle(KULLANICI_DOSYASI);   /* [GUI] isim <-> numara defteri */
@@ -1008,6 +1014,7 @@ int main(int argc, char* argv[]) {
             }
             system_destroy(&sys);
             system_init(&sys, oda_sayisi);
+            system_advance_time(&sys, GUN_BASLANGIC_DK, NULL);   /* [GUI] gun 08:00'de baslar */
             printf("Sistem %d salon ile sifirlandi.\n", oda_sayisi);
         } else if (strcmp(komut, "rooms") == 0) {
             char yol[192];
